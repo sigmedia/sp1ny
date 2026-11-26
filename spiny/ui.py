@@ -169,6 +169,8 @@ class GUIVisu(QtWidgets.QMainWindow):
         self._main_splitter.addWidget(self._visualisation_area)
         self._main_splitter.addWidget(tabs)
         self._main_splitter.setChildrenCollapsible(False)
+        self._main_splitter.setObjectName("main_splitter")
+        self._main_splitter.setHandleWidth(8)  # NOTE: the default is a few invisible pixels, hard to find and to grab
         self._main_splitter.setSizes([3 * self.DEFAULT_SIZE.width() // 4, self.DEFAULT_SIZE.width() // 4])
         self.setCentralWidget(self._main_splitter)
 

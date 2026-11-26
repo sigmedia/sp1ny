@@ -167,6 +167,9 @@ _STYLE_SHEET = Template("""
     QToolButton#ipa_symbol:hover { background-color: $ipa_hover; color: $ipa_hover_text; }
     QToolButton#ipa_symbol:pressed { background-color: $accent; }
 
+    QSplitter#main_splitter::handle { background: $button_hover; margin: 0px 2px; border-radius: 2px; }
+    QSplitter#main_splitter::handle:hover, QSplitter#main_splitter::handle:pressed { background: $accent; }
+
     ToolBarButton { border: none; border-radius: 6px; padding: 5px; }
     ToolBarButton:hover { background: $button_hover; }
     ToolBarButton:pressed { background: $button_pressed; }

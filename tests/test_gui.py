@@ -526,14 +526,38 @@ def process_events():
         QtWidgets.QApplication.processEvents()
 
 
+def drag_splitter_handle(window, dx):
+    """Drag the handle between the plots and the control panel by dx pixels (to the right if positive)"""
+    from pyqtgraph.Qt import QtTest
+
+    handle = window._main_splitter.handle(1)
+    start = handle.mapTo(window, handle.rect().center())
+
+    def at(offset):  # NOTE: in the coordinates of the handle, which moves during the drag
+        return handle.mapFrom(window, start + QtCore.QPoint(offset, 0))
+
+    QtTest.QTest.mousePress(handle, QtCore.Qt.MouseButton.LeftButton, pos=at(0))
+    for step in range(1, 11):
+        QtTest.QTest.mouseMove(handle, at(dx * step // 10))
+    QtTest.QTest.mouseRelease(handle, QtCore.Qt.MouseButton.LeftButton, pos=at(dx))
+    process_events()
+
+
+@pytest.mark.core
+def test_handle_between_plots_and_controls_can_be_seen_and_grabbed(window):
+    handle = window._main_splitter.handle(1)
+    assert handle.width() >= 8 and handle.isVisible()
+    assert handle.cursor().shape() == QtCore.Qt.CursorShape.SplitHCursor
+
+
 def test_ratio_between_plots_and_controls_follows_the_user_and_survives_resizing(window):
     splitter = window._main_splitter
     window.resize(1600, 900)
     process_events()
     assert splitter.sizes()[0] == pytest.approx(3 * splitter.sizes()[1], rel=0.02)
 
-    splitter.setSizes([800, 800])  # the same as dragging the handle
-    process_events()
+    drag_splitter_handle(window, (splitter.sizes()[1] - splitter.sizes()[0]) // 2)  # to the middle
+    assert splitter.sizes()[0] == pytest.approx(splitter.sizes()[1], abs=10)
     for size in ((1000, 700), (1800, 1000), (1600, 900)):
         window.resize(*size)
         process_events()
