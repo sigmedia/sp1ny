@@ -1,30 +1,13 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-AUTHORS
-
-    Sébastien Le Maguer <lemagues@tcd.ie>
-    Mark Anderson <andersm3@tcd.ie>
-
-DESCRIPTION
-
-    Module containing the player class and the player object which should be used.
-    This object is accessible via "spiny.core.player"
-
-LICENSE
-    MIT License, see the LICENSE file at the root of the repository
-"""
+"""Audio loading and playback: the player and the global player object (spiny.core.player)"""
 
 from __future__ import annotations
 
-import os
-import sys
-from typing import Any
-
-
 import logging
 import math
+import os
+import sys
 import threading
+from typing import Any
 
 import numpy as np
 import sounddevice as sd
@@ -36,9 +19,6 @@ from .equalizer import Equalizer
 sys.setswitchinterval(0.001)
 
 
-###############################################################################
-# Functions
-###############################################################################
 def load_audio(filename: str | os.PathLike) -> tuple[np.ndarray, int]:
     """Load an audio file as a mono float32 signal at its native sampling rate
 
@@ -64,24 +44,33 @@ def load_audio(filename: str | os.PathLike) -> tuple[np.ndarray, int]:
     return signal, sampling_rate
 
 
-###############################################################################
-# Classes
-###############################################################################
 class Singleton(type):
     """Metaclass ensuring that only one instance of a class is ever created"""
 
     _instances: dict[type, Any] = {}
 
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        """Give the instance of the class, created at the first call
+
+        Parameters
+        ----------
+        args, kwargs
+            Passed to the constructor, at the first call only
+
+        Returns
+        -------
+        Any
+            The instance
+        """
         if cls not in cls._instances:
-            cls._instances[cls] = super(Singleton, cls).__call__(*args, **kwargs)
+            cls._instances[cls] = super().__call__(*args, **kwargs)
         return cls._instances[cls]
 
 
 class Player(metaclass=Singleton):
-    """Class encapsulating an audio player.
+    """The audio player: playback of the loaded signal, with a cursor, a speed, a volume and an equalizer
 
-    It relies on sounddevice (PortAudio) as qmultimedia is not available in the pyside package from conda.
+    It relies on sounddevice (PortAudio), on a real-time thread, so it never touches Qt objects.
 
     The signal is kept once, at its native sampling rate. When the output device does not accept
     that rate, the samples sent to the device are linearly interpolated block by block in the audio
@@ -89,17 +78,14 @@ class Player(metaclass=Singleton):
 
     Parameters
     ----------
-    chunk_size : int, optional
-        Kept for backward compatibility (the block size is chosen by PortAudio). (default: 1024)
     filename : str, optional
         An audio file to load immediately. (default: None)
     """
 
-    def __init__(self, chunk_size: int = 1024, filename: str | os.PathLike | None = None) -> None:
+    def __init__(self, filename: str | os.PathLike | None = None) -> None:
         self._is_playing = False
         self._is_paused = False
         self._loop_activated = False
-        self._chunk_size = chunk_size
         self._position = 0.0  # In samples of the signal, fractional as soon as the signal is resampled
         self._speed = 1.0
         self._muted = False
@@ -251,7 +237,7 @@ class Player(metaclass=Singleton):
 
             # Start stream in a new (daemon) thread so that it never blocks the application exit
             self._thread = threading.Thread(
-                target=self.play_handler,
+                target=self.playHandler,
                 args=(self._wav, ratio, start_sample, end_sample),
                 name="spiny-player",
                 daemon=True,
@@ -405,7 +391,7 @@ class Player(metaclass=Singleton):
         frac = (source_positions - i0).astype(np.float32)[:, None]
         out[:frames] = source[i0] * (1.0 - frac) + source[i1] * frac
 
-    def play_handler(self, source: np.ndarray, ratio: float, start: int, end: int) -> None:
+    def playHandler(self, source: np.ndarray, ratio: float, start: int, end: int) -> None:
         """Open the output stream and block until the playback is finished (run in the player thread)
 
         Parameters
@@ -450,7 +436,7 @@ class Player(metaclass=Singleton):
                 raise sd.CallbackStop()
             # If stream is paused, keep open but output zeros
             # position is not updated so can resume from same frame
-            elif self._is_paused:
+            if self._is_paused:
                 outdata[:] = 0
             # Keep playing audio normally
             else:

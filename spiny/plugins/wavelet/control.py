@@ -1,35 +1,56 @@
-from pyqtgraph.Qt import QtWidgets, QtCore, QtGui
-from spiny.core import DataController
+"""Controller of the wavelet plugin and its control panel"""
+
+from __future__ import annotations
+
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets, isQObjectAlive
 
 from spiny.annotations import get_controller as get_annotation_controller
+from spiny.core import DataController
+from spiny.gui.helpers.widgets import LabelledSlider
+
+from .extractor import WaveletExtractor, WaveletSettings
+from .visualisation import WaveletPlotWidget
 
 
 class WaveletController(DataController):
-    def __init__(self, extractor, widget):
-        self._name = "Wavelet"
-        self._extractor = extractor
-        self._widget = widget
-        self._panel_built = False
-        get_annotation_controller().list_registered_modules.add(self._tier_list_updated)
+    """Controller of the "Wavelet" plugin: its panel sets the contour analysed, applied by the "Extract" button
 
-    def resetConfiguration(self):
+    Parameters
+    ----------
+    extractor : WaveletExtractor
+        The extractor computing the transform
+    widget : WaveletPlotWidget
+        The widget rendering the transform
+    """
+
+    _extractor: WaveletExtractor
+
+    def __init__(self, extractor: WaveletExtractor, widget: WaveletPlotWidget) -> None:
+        super().__init__("Wavelet", extractor, widget)
+        self._panel: QtWidgets.QWidget | None = None
+        get_annotation_controller().list_registered_modules.add(self._onTiersChanged)
+
+    def resetConfiguration(self) -> None:
+        """Go back to the default parameters"""
         self._extractor.resetParameters()
 
-    def setWavPlot(self, wav_plot):
-        self._wav_plot = wav_plot
-
-    def extract(self):
-        if self._panel_built:
+    def extract(self) -> None:
+        """Apply the values of the panel, then compute and render the transform (an invalid value is reported)"""
+        if self._hasPanel():
             try:
-                self._updateExtractorParameters()
+                self._extractor.settings = self._readSettings()
             except ValueError as ex:
                 QtWidgets.QMessageBox.warning(None, "Wavelet configuration", str(ex))
                 return
-        self._extractor.extract()
-        self.refresh()
+        super().extract()
 
-    def _updateExtractorParameters(self):
-        """Copy the values of the control panel to the extractor
+    def _readSettings(self) -> WaveletSettings:
+        """Read the parameters in the panel
+
+        Returns
+        -------
+        WaveletSettings
+            The parameters
 
         Raises
         ------
@@ -37,276 +58,217 @@ class WaveletController(DataController):
             if a value is missing or inconsistent
         """
 
-        def read(widget, name):
+        def number(field: QtWidgets.QLineEdit, name: str) -> float:
             try:
-                return float(widget.text())
+                return float(field.text())
             except ValueError:
-                raise ValueError(f'{name} must be a number (got "{widget.text()}")')
+                raise ValueError(f'{name} must be a number (got "{field.text()}")') from None
 
-        min_f0 = read(self.min_f0, "min F0")
-        max_f0 = read(self.max_f0, "max F0")
-        if not 0 < min_f0 < max_f0:
-            raise ValueError(f"F0 limits must satisfy 0 < min F0 < max F0 (got {min_f0} and {max_f0})")
+        return WaveletSettings(
+            min_f0=number(self._min_f0, "min F0"),
+            max_f0=number(self._max_f0, "max F0"),
+            voicing=float(self._voicing.value()),
+            harmonics=self._extractor.settings.harmonics,  # NOTE: not in the panel
+            weight_f0=number(self._weight_f0, "F0 weight"),
+            weight_energy=number(self._weight_energy, "Energy weight"),
+            combination="product" if self._product.isChecked() else "sum",
+        )
 
-        self._extractor._min_f0 = min_f0
-        self._extractor._max_f0 = max_f0
-        self._extractor._voicing = float(self.voicing.value())
-        self._extractor._harmonics = float(self.harmonics.value())
-        self._extractor._weight_f0 = read(self.wF0, "F0 weight")
-        self._extractor._weight_energy = read(self.wEnergy, "Energy weight")
-        self._extractor._combination = "product" if self.mul_feats.isChecked() else "sum"
+    def setControlPanel(self, panel: QtWidgets.QLayout) -> None:
+        """Add the control panel of the plugin
 
-    def setControlPanel(self, panel):
-
-        # Create the main layout
+        Parameters
+        ----------
+        panel : QtWidgets.QLayout
+            The layout receiving the panel
+        """
+        settings = self._extractor.settings
         box_layout = QtWidgets.QVBoxLayout()
         box_layout.setContentsMargins(0, 0, 0, 0)
         box_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
+        box_layout.addWidget(self._createF0Box(settings))
+        box_layout.addWidget(self._createWeightBox(settings))
+        box_layout.addWidget(self._createCombinationBox(settings))
+        box_layout.addWidget(self._createDurationBox())
+        box_layout.addWidget(self._createTierBox())
 
-        # Add different feature group part
-        box_layout.addWidget(self.setF0Limits())
-        box_layout.addWidget(self.prosodicFeats())
-        box_layout.addWidget(self.featureCombination())
-        # box_layout.addWidget(self.weight())
-        box_layout.addWidget(self.signalTiers())
-        box_layout.addWidget(self.createTierList())
-
-        bExtract = QtWidgets.QPushButton("Extract")
-        bExtract.clicked.connect(self.extract)
-        bExtract.setDefault(False)
-        bExtract.setAutoDefault(False)
-        box_layout.addWidget(bExtract)
-
-        scroll = QtWidgets.QScrollArea()
-        # scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOn)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-        scroll.setWidgetResizable(True)
+        extract_button = QtWidgets.QPushButton("Extract")
+        extract_button.clicked.connect(self.extract)
+        extract_button.setAutoDefault(False)
+        box_layout.addWidget(extract_button)
 
         configuration_widget = QtWidgets.QWidget()
         configuration_widget.setLayout(box_layout)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidgetResizable(True)
         scroll.setWidget(configuration_widget)
 
-        # Create the groupbox
         main_layout = QtWidgets.QVBoxLayout()
         main_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
         main_layout.addWidget(scroll)
+        self._panel = QtWidgets.QGroupBox("Wavelet configuration")
+        self._panel.setLayout(main_layout)
+        panel.addWidget(self._panel)
+        self._fillTierLists()
 
-        main_group_box = QtWidgets.QGroupBox("Wavelet configuration")
-        main_group_box.setLayout(main_layout)
-        panel.addWidget(main_group_box)
-
-        self._panel_built = True
-        self.populateTierList()
-
-    def setF0Limits(self):
-        """Setup the F0 limits area
-
-        Parameters
-        ----------
-        self: SigWindow
-            The current window object
+    def _hasPanel(self) -> bool:
+        """Tell if the control panel exists: it is destroyed when another plugin is selected
 
         Returns
         -------
-        groupBox: QGroupBox
-            The groupbox containing all the controls needed for F0 limit definition
+        bool
+            True if it exists
         """
+        return self._panel is not None and isQObjectAlive(self._panel)
 
-        # Min F0
-        self.min_f0 = QtWidgets.QLineEdit(str(self._extractor._min_f0))
-        self.min_f0.setValidator(QtGui.QDoubleValidator(1.0, 2000.0, 1, self.min_f0))
-        self.min_f0.setPlaceholderText("min F0 (Hz)")
-
-        # Max F0
-        self.max_f0 = QtWidgets.QLineEdit(str(self._extractor._max_f0))
-        self.max_f0.setValidator(QtGui.QDoubleValidator(1.0, 2000.0, 1, self.max_f0))
-        self.max_f0.setPlaceholderText("max F0 (Hz)")
-
-        # Voicing
-        self.voicing = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-        self.voicing.setRange(0, 100)
-        self.voicing.setSliderPosition(int(self._extractor._voicing))
-
-        # Harmonics
-        self.harmonics = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-        self.harmonics.setRange(0, 100)
-        self.harmonics.setSliderPosition(int(self._extractor._harmonics))
-        self.harmonics.setVisible(False)
-
-        # Setup groupbox
-        hbox = QtWidgets.QVBoxLayout()
-        hbox.addWidget(self.min_f0)
-        hbox.addWidget(self.max_f0)
-        hbox.addWidget(self.voicing)
-        # hbox.addWidget(self.harmonics)
-
-        groupBox = QtWidgets.QGroupBox("minF0, maxF0, voicing threshold")  # , harmonics")
-        # groupBox.setMaximumSize(200,200)
-        groupBox.setLayout(hbox)
-        groupBox.setToolTip("min and max Hz of the speaker's f0 range, voicing threshold")
-
-        return groupBox
-
-    def prosodicFeats(self):
-        """Function to setup the feature weights for the CWT
+    def _createF0Box(self, settings: WaveletSettings) -> QtWidgets.QGroupBox:
+        """Create the controls of the F0 range and of the voicing threshold
 
         Parameters
         ----------
-        self: SigWindowtype
-            The current window object
+        settings : WaveletSettings
+            The current parameters
 
         Returns
         -------
-        groupBox: QGroupBox
-            The groupbox containing all the controls related to the feature weights
-
+        QtWidgets.QGroupBox
+            The group of controls
         """
-        groupBox = QtWidgets.QGroupBox("Feature Weights for CWT")
 
-        # F0 widgets
-        l1 = QtWidgets.QLabel("F0")
-        self.wF0 = QtWidgets.QLineEdit(str(self._extractor._weight_f0))
-        self.wF0.setValidator(QtGui.QDoubleValidator(0.0, 10.0, 2, self.wF0))
+        def field(value: float, placeholder: str) -> QtWidgets.QLineEdit:
+            line_edit = QtWidgets.QLineEdit(str(value))
+            line_edit.setValidator(QtGui.QDoubleValidator(1.0, 2000.0, 1, line_edit))
+            line_edit.setPlaceholderText(placeholder)
+            return line_edit
 
-        # Energy widgets
-        l2 = QtWidgets.QLabel("Energy")
-        self.wEnergy = QtWidgets.QLineEdit(str(self._extractor._weight_energy))
-        self.wEnergy.setValidator(QtGui.QDoubleValidator(0.0, 10.0, 2, self.wEnergy))
+        self._min_f0 = field(settings.min_f0, "min F0 (Hz)")
+        self._max_f0 = field(settings.max_f0, "max F0 (Hz)")
+        self._voicing = LabelledSlider(0, 100, int(settings.voicing))
 
-        # Duration widgets
-        l3 = QtWidgets.QLabel("Duration")
-        self.wDuration = QtWidgets.QLineEdit("0.0")
-        self.wDuration.setEnabled(False)  # TODO: duration signal not implemented yet
-        self.wDuration.setToolTip("The duration signal is not implemented yet")
+        layout = QtWidgets.QFormLayout()
+        layout.addRow("Min F0 (Hz)", self._min_f0)
+        layout.addRow("Max F0 (Hz)", self._max_f0)
+        layout.addRow("Voicing", self._voicing)
+        group_box = QtWidgets.QGroupBox("F0")
+        group_box.setLayout(layout)
+        group_box.setToolTip("The F0 range of the speaker, and the voicing threshold of the F0 tracker")
+        return group_box
 
-        # Setup the groupbox
-        box = QtWidgets.QGridLayout()
-        box.addWidget(l1, 0, 0)
-        box.addWidget(l2, 0, 1)
-        box.addWidget(l3, 0, 2)
-        box.addWidget(self.wF0, 1, 0)
-        box.addWidget(self.wEnergy, 1, 1)
-        box.addWidget(self.wDuration, 1, 2)
-        groupBox.setLayout(box)
-
-        return groupBox
-
-    def signalTiers(self):
-        """?
+    def _createWeightBox(self, settings: WaveletSettings) -> QtWidgets.QGroupBox:
+        """Create the controls of the weight of each feature in the contour
 
         Parameters
         ----------
-        self: SigWindowtype
-            The current window object
+        settings : WaveletSettings
+            The current parameters
 
         Returns
         -------
-        groupBox: QGroupBox
-            The groupbox containing all the controls related to the feature weights
-
+        QtWidgets.QGroupBox
+            The group of controls
         """
 
-        # Signal tier
-        self._signal_tiers_list = QtWidgets.QListWidget()
-        self._signal_tiers_list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
-        # NOTE: self._signal_tiers_list.clicked.connect(self.onSignalRate)
+        def field(value: float) -> QtWidgets.QLineEdit:
+            line_edit = QtWidgets.QLineEdit(str(value))
+            line_edit.setValidator(QtGui.QDoubleValidator(0.0, 10.0, 2, line_edit))
+            return line_edit
 
-        # Signal rate
-        self.signalRate = QtWidgets.QCheckBox("Estimate speech rate from signal")
-        # NOTE: self.signalRate.setChecked(self.configuration["duration"]["acoustic_estimation"])
-        # NOTE: self.signalRate.clicked.connect(self.onSignalRate)
+        self._weight_f0 = field(settings.weight_f0)
+        self._weight_energy = field(settings.weight_energy)
+        duration = QtWidgets.QLineEdit("0.0")
+        duration.setEnabled(False)
+        duration.setToolTip("The duration signal is not implemented yet")
 
-        # Delta
-        self.diffDur = QtWidgets.QCheckBox("Use delta-duration")
-        self.diffDur.setToolTip(
-            "Point-wise difference of the durations signal, "
-            + "empirically found to improve boundary detection in some cases"
-        )
-        # NOTE: self.diffDur.setChecked(self.configuration["duration"]["delta_duration"])
-        # NOTE: self.diffDur.clicked.connect(self.onSignalRate)
+        layout = QtWidgets.QGridLayout()
+        for column, (name, widget) in enumerate(
+            (("F0", self._weight_f0), ("Energy", self._weight_energy), ("Duration", duration))
+        ):
+            layout.addWidget(QtWidgets.QLabel(name), 0, column)
+            layout.addWidget(widget, 1, column)
+        group_box = QtWidgets.QGroupBox("Feature Weights for CWT")
+        group_box.setLayout(layout)
+        return group_box
 
-        # Zero duration signal at unit boundaries
-        self.bump = QtWidgets.QCheckBox("Emphasize differences")
-        self.bump.setToolTip("duration signal with valleys relative to adjacent unit duration differences")
-        # NOTE: self.bump.setChecked(self.configuration["duration"]["bump"])
-        # NOTE: self.bump.clicked.connect(self.onSignalRate)
+    def _createCombinationBox(self, settings: WaveletSettings) -> QtWidgets.QGroupBox:
+        """Create the choice of the combination of the features
 
-        # Setup the group box
-        box = QtWidgets.QVBoxLayout()
-        box.addWidget(self._signal_tiers_list)
-        box.addWidget(self.diffDur)
-        box.addWidget(self.signalRate)
-        box.addWidget(self.bump)
-        groupBox = QtWidgets.QGroupBox("Tier(s) for Duration Signal")
-        # groupBox.setMaximumSize(400, 150)  # FIXME: see for not having hardcoded size
-        groupBox.setLayout(box)
-        groupBox.setToolTip("The duration signal is not implemented yet")
-        groupBox.setEnabled(False)  # TODO: duration signal not implemented yet
+        Parameters
+        ----------
+        settings : WaveletSettings
+            The current parameters
 
-        return groupBox
-
-    def createTierList(self):
-        groupBox = QtWidgets.QGroupBox("Tier for Prosody Annotation")
-        self.tierlist = QtWidgets.QComboBox()
-        # NOTE: self.tierlist.activated.connect(self.onTierChanged)
-        vbox = QtWidgets.QVBoxLayout()
-        vbox.addWidget(self.tierlist)
-        groupBox.setLayout(vbox)
-        return groupBox
-
-    # reading of textgrids and lab, use previously selected tiers
-    def populateTierList(self):
-
-        # clear selection
-        self.tierlist.clear()
-        self._signal_tiers_list.clear()
-
-        for k in get_annotation_controller().model.annotations.keys():
-            self.tierlist.addItem(k)
-            self._signal_tiers_list.addItem(k)
-
-    def _tier_list_updated(self):
-        try:
-            self.populateTierList()
-        except Exception:  # TODO: yeeek
-            pass
-
-    def weight(self):
-        groupBox = QtWidgets.QGroupBox("frequency / time resolution")
-        groupBox.setToolTip(
-            "Interpolation between Mexican Hat wavelet (left) and Gaussian filter / scale-space (right)."
-        )
-        self._weight_slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
-        self._weight_slider.sliderReleased.connect(self.onWeightChanged)
-
-        hbox = QtWidgets.QVBoxLayout()
-        hbox.addWidget(self._weight_slider)
-        groupBox.setLayout(hbox)
-        groupBox.setVisible(False)
-        return groupBox
-
-    def featureCombination(self):
-
-        groupBox = QtWidgets.QGroupBox("Feature Combination Method")
+        Returns
+        -------
+        QtWidgets.QGroupBox
+            The group of controls
+        """
+        group_box = QtWidgets.QGroupBox("Feature Combination Method")
+        total = QtWidgets.QRadioButton("sum")
+        self._product = QtWidgets.QRadioButton("product")
+        total.setChecked(settings.combination == "sum")
+        self._product.setChecked(settings.combination == "product")
 
         # NOTE: parented to the group box, otherwise the button group is garbage collected
-        self._combination_method = QtWidgets.QButtonGroup(groupBox)
+        buttons = QtWidgets.QButtonGroup(group_box)
+        layout = QtWidgets.QHBoxLayout()
+        for button in (total, self._product):
+            buttons.addButton(button)
+            layout.addWidget(button)
+        group_box.setLayout(layout)
+        return group_box
 
-        self.sum_feats = QtWidgets.QRadioButton("sum")
-        self.mul_feats = QtWidgets.QRadioButton("product")
-        self.sum_feats.setChecked(self._extractor._combination == "sum")
-        self.mul_feats.setChecked(self._extractor._combination == "product")
+    def _createDurationBox(self) -> QtWidgets.QGroupBox:
+        """Create the (disabled) controls of the duration signal, which is not implemented yet
 
-        self._combination_method.addButton(self.sum_feats)
-        self._combination_method.addButton(self.mul_feats)
+        Returns
+        -------
+        QtWidgets.QGroupBox
+            The group of controls
+        """
+        self._duration_tiers = QtWidgets.QListWidget()
+        self._duration_tiers.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        delta = QtWidgets.QCheckBox("Use delta-duration")
+        delta.setToolTip(
+            "Point-wise difference of the durations signal, empirically found to improve boundary detection in some"
+            " cases"
+        )
+        rate = QtWidgets.QCheckBox("Estimate speech rate from signal")
+        bump = QtWidgets.QCheckBox("Emphasize differences")
+        bump.setToolTip("duration signal with valleys relative to adjacent unit duration differences")
 
-        # self.sum_feats.clicked.connect(self.onSignalRate)
-        # self.mul_feats.clicked.connect(self.onSignalRate)
+        layout = QtWidgets.QVBoxLayout()
+        for widget in (self._duration_tiers, delta, rate, bump):
+            layout.addWidget(widget)
+        group_box = QtWidgets.QGroupBox("Tier(s) for Duration Signal")
+        group_box.setLayout(layout)
+        group_box.setToolTip("The duration signal is not implemented yet")
+        group_box.setEnabled(False)
+        return group_box
 
-        hbox = QtWidgets.QHBoxLayout()
-        hbox.addWidget(self.sum_feats)
-        hbox.addWidget(self.mul_feats)
-        groupBox.setLayout(hbox)
-        groupBox.setVisible(True)
+    def _createTierBox(self) -> QtWidgets.QGroupBox:
+        """Create the choice of the tier of the prosody annotation
 
-        return groupBox
+        Returns
+        -------
+        QtWidgets.QGroupBox
+            The group of controls
+        """
+        self._prosody_tier = QtWidgets.QComboBox()
+        layout = QtWidgets.QVBoxLayout()
+        layout.addWidget(self._prosody_tier)
+        group_box = QtWidgets.QGroupBox("Tier for Prosody Annotation")
+        group_box.setLayout(layout)
+        return group_box
+
+    def _fillTierLists(self) -> None:
+        """List the annotation tiers in the panel"""
+        tiers = list(get_annotation_controller().model.annotations)
+        for widget in (self._prosody_tier, self._duration_tiers):
+            widget.clear()
+            widget.addItems(tiers)
+
+    def _onTiersChanged(self) -> None:
+        """Follow the annotation tiers, while the panel exists"""
+        if self._hasPanel():
+            self._fillTierLists()

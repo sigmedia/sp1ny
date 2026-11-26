@@ -1,3 +1,5 @@
+"""Formants overlay: the formant tracks drawn over a spectrogram"""
+
 from __future__ import annotations
 
 import dataclasses

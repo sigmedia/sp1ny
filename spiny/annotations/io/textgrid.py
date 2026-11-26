@@ -1,15 +1,11 @@
+"""Praat TextGrid annotation files, through tgt"""
+
 import pathlib
 
-# Textgrid utilities
 import tgt
 
-# Import abstract class
-from ..model import AnnotationSet, Annotation
+from ..model import Annotation, AnnotationSet
 from . import AnnotationSerialiser
-
-###############################################################################
-# Classes
-###############################################################################
 
 
 class TextGridSerialiser(AnnotationSerialiser):
@@ -54,9 +50,9 @@ class TextGridSerialiser(AnnotationSerialiser):
 
             if annotations:
                 an_dict[cur_tier.name] = annotations
-                self.logger.debug("%s added" % cur_tier.name)
+                self.logger.debug("%s added", cur_tier.name)
             else:
-                self.logger.warning("%s is empty, we ignore it!" % cur_tier.name)
+                self.logger.warning("%s is empty, it is ignored", cur_tier.name)
 
         annotation_set: AnnotationSet = AnnotationSet(an_dict, set())
         return annotation_set

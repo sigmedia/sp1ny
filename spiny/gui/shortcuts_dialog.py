@@ -6,7 +6,12 @@ import yaml
 from pyqtgraph.Qt import QtWidgets
 
 from spiny.config import save_shortcuts
-from spiny.gui.shortcuts import DEFAULT_SHORTCUTS, SHORTCUTS, duplicated_keys, set_shortcuts
+from spiny.gui.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    SHORTCUTS,
+    duplicated_keys,
+    set_shortcuts,
+)
 
 
 class ShortcutsDialog(QtWidgets.QDialog):

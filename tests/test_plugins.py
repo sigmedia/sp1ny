@@ -206,10 +206,24 @@ def test_wavelet_panel_can_be_built_twice(player, no_dialogs, monkeypatch):
 
     first = build_panel(controller, monkeypatch)  # noqa: F841
     second = build_panel(controller, monkeypatch)  # noqa: F841 (used to raise "QListWidget is not callable")
-    controller.min_f0.setText("500")
-    controller.max_f0.setText("100")
+    controller._min_f0.setText("500")
+    controller._max_f0.setText("100")
     controller.extract()
     assert len(no_dialogs) == 1
+
+
+def test_wavelet_panel_values_are_used_by_the_analysis(player, monkeypatch):
+    pytest.importorskip("wavelet_prosody_toolkit.prosody_tools")
+    from spiny.plugins.wavelet import WaveletSettings, controller
+
+    panel = build_panel(controller, monkeypatch)  # noqa: F841 (keeps the panel alive)
+    controller._min_f0.setText("80")
+    controller._weight_energy.setText("0.5")
+    controller._product.setChecked(True)
+    controller.extract()
+    assert controller._extractor.settings == WaveletSettings(min_f0=80, weight_energy=0.5, combination="product")
+    assert controller._extractor.wavelet.shape[0] > 10 and np.isfinite(controller._extractor.wavelet).all()
+    controller.resetConfiguration()
 
 
 def test_raw_data_dimension_is_validated(qapp, tmp_path):

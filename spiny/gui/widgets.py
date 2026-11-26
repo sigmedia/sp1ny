@@ -1,41 +1,18 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-AUTHOR
-
-    Sébastien Le Maguer <lemagues@tcd.ie>
-
-DESCRIPTION
-
-    Module providing some specific items for annotation and highlight purpose.
-
-LICENSE
-    MIT License, see the LICENSE file at the root of the repository
-"""
+"""Widgets shared by the plugins: the data plot with its colormap, smoothing and collapsible group"""
 
 from __future__ import annotations
 
+import contextlib
+import sys
 from collections.abc import Iterator
 from typing import Any
 
-# Python
-import contextlib
-import sys
-
-# Linear algebra
 import numpy as np
-
-# PyQTGraph
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-# SpINY
 from spiny.gui.colormaps import Ticks
 from spiny.gui.items import PlayheadLine, SelectablePlotItem
-
-###############################################################################
-# Classes
-###############################################################################
 
 
 class CollapsibleBox(QtWidgets.QWidget):
@@ -157,7 +134,13 @@ def smooth_image(image: np.ndarray, kernel: tuple[int, ...]) -> np.ndarray:
 
 
 class SmoothedImageItem(pg.ImageItem):
-    """Image whose rendering (colours included) can be smoothed, whatever the plugin which provides the data"""
+    """Image whose rendering (colours included) can be smoothed, whatever the plugin which provides the data
+
+    Parameters
+    ----------
+    args, kwargs
+        Passed to pg.ImageItem
+    """
 
     qimage: Any
 
@@ -204,7 +187,7 @@ class SmoothedImageItem(pg.ImageItem):
 
 
 class DataWidget(pg.GraphicsLayoutWidget):
-    """Helper to define a Refined Data area visualisation
+    """Plot of the data of a plugin: an image in seconds, with its colormap and its contrast control
 
     The widget is composed of two items:
       - the HistogramLUTItem on top to have a refined control of the contrast
@@ -218,6 +201,11 @@ class DataWidget(pg.GraphicsLayoutWidget):
     slice (a view on the data, never a copy) covers the visible range plus a margin, and is updated
     when the visible range changes.
 
+    Parameters
+    ----------
+    parent : QtWidgets.QWidget, optional
+        The parent widget. (default: None)
+
     Attributes
     ----------
     SLICE_MARGIN : float
@@ -230,16 +218,6 @@ class DataWidget(pg.GraphicsLayoutWidget):
     plottingChanged = QtCore.Signal()
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-        """Initialisation of the widget
-
-        It creates the histogram and the plot, and makes the most useful PlotItem methods available
-        on the widget itself.
-
-        Parameters
-        ----------
-        parent : QWidget
-            The parent widget
-        """
         super().__init__(parent, border=False)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
         self.enableMouse(False)

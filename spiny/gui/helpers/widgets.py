@@ -1,14 +1,30 @@
+"""Small reusable widgets: a compact list, a combo box with completion and a slider with an editable value"""
+
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
 
 from pyqtgraph.Qt.QtCore import QAbstractItemModel, QSortFilterProxyModel, Qt, Signal
-from pyqtgraph.Qt.QtWidgets import QComboBox, QCompleter, QHBoxLayout, QLineEdit, QListWidget, QSlider, QWidget
+from pyqtgraph.Qt.QtWidgets import (
+    QComboBox,
+    QCompleter,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QSlider,
+    QWidget,
+)
 
 
 class CompactList(QListWidget):
-    """List only as high as its entries, between `MIN_VISIBLE_ROWS` and `MAX_VISIBLE_ROWS` (it scrolls above)"""
+    """List only as high as its entries, between `MIN_VISIBLE_ROWS` and `MAX_VISIBLE_ROWS` (it scrolls above)
+
+    Parameters
+    ----------
+    parent : QWidget, optional
+        The parent widget. (default: None)
+    """
 
     MIN_VISIBLE_ROWS = 1
     MAX_VISIBLE_ROWS = 6
@@ -28,13 +44,18 @@ class CompactList(QListWidget):
 
 
 class ExtendedComboBox(QComboBox):
-    """An extended combox which provides to filter items by filling text
+    """Combo box whose entries are filtered by the text typed in it
 
-    The original code is coming from https://stackoverflow.com/a/50639066
+    The original code comes from https://stackoverflow.com/a/50639066
+
+    Parameters
+    ----------
+    parent : QWidget, optional
+        The parent widget. (default: None)
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super(ExtendedComboBox, self).__init__(parent)
+        super().__init__(parent)
 
         self.setFocusPolicy(Qt.StrongFocus)
         self.setEditable(True)
@@ -53,10 +74,10 @@ class ExtendedComboBox(QComboBox):
 
         # connect signals
         self.lineEdit().textEdited.connect(self.pFilterModel.setFilterFixedString)
-        self._completer.activated.connect(self.on_completer_activated)
+        self._completer.activated.connect(self.onCompleterActivated)
 
     # on selection of an item from the completer, select the corresponding item from combobox
-    def on_completer_activated(self, text: str) -> None:
+    def onCompleterActivated(self, text: str) -> None:
         """Select the entry chosen in the completer popup
 
         Parameters
@@ -79,7 +100,7 @@ class ExtendedComboBox(QComboBox):
         model : QAbstractItemModel
             The model
         """
-        super(ExtendedComboBox, self).setModel(model)
+        super().setModel(model)
         self.pFilterModel.setSourceModel(model)
         self._completer.setModel(self.pFilterModel)
 
@@ -94,7 +115,7 @@ class ExtendedComboBox(QComboBox):
         """
         self._completer.setCompletionColumn(column)
         self.pFilterModel.setFilterKeyColumn(column)
-        super(ExtendedComboBox, self).setModelColumn(column)
+        super().setModelColumn(column)
 
 
 #: A number in the text of a value: its unit can be anything, only a "k" (as in "2 kHz" or "2k") changes the value

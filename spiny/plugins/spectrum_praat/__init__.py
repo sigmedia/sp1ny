@@ -1,3 +1,5 @@
+"""Spectrogram (Praat) plugin: Praat itself, through parselmouth, kept as a reference to debug"""
+
 # NOTE: requires the optional dependency praat-parselmouth. It is only imported when the spectrogram is
 #       extracted (it is big), so here we only check that it is installed; the plugin discovery reports the error.
 import importlib.util

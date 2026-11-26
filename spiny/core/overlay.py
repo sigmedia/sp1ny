@@ -225,6 +225,13 @@ class Overlay(QtCore.QObject):
 class TrackOverlay(Overlay):
     """An overlay made of tracks: subclasses give the tracks, the analysis and the configuration of the analysis
 
+    Parameters
+    ----------
+    name : str
+        The name of the overlay, as listed in the overlay tab
+    settings : Any
+        The default parameters of the analysis (a frozen dataclass)
+
     Attributes
     ----------
     TRACKS : tuple(str)
@@ -585,7 +592,13 @@ class TrackOverlay(Overlay):
 
 
 class OverlayPanel(QtWidgets.QWidget):
-    """The overlay tab: on top the overlays which can be shown, below the configuration of the highlighted one"""
+    """The overlay tab: on top the overlays which can be shown, below the configuration of the highlighted one
+
+    Parameters
+    ----------
+    parent : QtWidgets.QWidget, optional
+        The parent widget. (default: None)
+    """
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)

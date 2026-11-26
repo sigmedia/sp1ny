@@ -1,49 +1,38 @@
+"""Main window: the plots, the control tabs, the toolbars and the menus"""
+
 from __future__ import annotations
 
+import importlib
+import importlib.metadata
+import itertools
+import logging
+import os
+import pkgutil
+import platform
+import sys
 import types
 from collections.abc import Callable, Iterator
 from typing import Any
 
-import itertools
-import os
-import sys
-
-# Logging
-import logging
-
-# Plotting
 from pyqtgraph.dockarea import DockArea
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
-
-# GUI
-import importlib
-import importlib.metadata
-import platform
-import pkgutil
-
-# spiny internal packages
-from .gui.shortcuts import shortcut
-from .gui.shortcuts_dialog import ShortcutsDialog
-from .gui.colormaps import COLORMAP_NAMES, colormap_ticks
-from .gui.helpers.widgets import ExtendedComboBox
-from .gui.widgets import SMOOTHING_KERNELS
-from .core.wav.visualisation import WavDock
-from .core.wav import get_controller as get_audio_controller
-from .annotations.visualisation import AnnotationDock
-from .core import DataController, DataDock
-from .core import player
-from .core.overlay import OverlayPanel
-from .core.wav import OutputWidget, TransportWidget, ViewWidget
-from .core import plugin_entry_dict
-from .annotations import AnnotationToolBar
-from .annotations import get_controller as get_annotation_controller
 
 import spiny.overlays
 import spiny.plugins  # NOTE: we can't use relative import as the prefix is used to validate the plugins
 
-#####################################################################################################
-# Classes
-#####################################################################################################
+from .annotations import AnnotationToolBar
+from .annotations import get_controller as get_annotation_controller
+from .annotations.visualisation import AnnotationDock
+from .core import DataController, DataDock, player, plugin_entry_dict
+from .core.overlay import OverlayPanel
+from .core.wav import OutputWidget, TransportWidget, ViewWidget
+from .core.wav import get_controller as get_audio_controller
+from .core.wav.visualisation import WavDock
+from .gui.colormaps import COLORMAP_NAMES, colormap_ticks
+from .gui.helpers.widgets import ExtendedComboBox
+from .gui.shortcuts import shortcut
+from .gui.shortcuts_dialog import ShortcutsDialog
+from .gui.widgets import SMOOTHING_KERNELS
 
 
 class VisualisationArea(DockArea):
@@ -75,8 +64,8 @@ class VisualisationArea(DockArea):
         inverse : bool
             True to reverse the colormap
         """
-        if self._dock_coef._data_plot is not None:
-            self._dock_coef._data_plot.setTicks(colormap_ticks(cmap_name, inverse))
+        if self._dock_coef.data_plot is not None:
+            self._dock_coef.data_plot.setTicks(colormap_ticks(cmap_name, inverse))
 
     def updateSmoothing(self, smoothing: str) -> None:
         """Smooth the data plot once it is rendered
@@ -86,8 +75,8 @@ class VisualisationArea(DockArea):
         smoothing : str
             The name of the strategy (one of spiny.gui.widgets.SMOOTHING_KERNELS)
         """
-        if self._dock_coef._data_plot is not None:
-            self._dock_coef._data_plot.setSmoothing(smoothing)
+        if self._dock_coef.data_plot is not None:
+            self._dock_coef.data_plot.setSmoothing(smoothing)
 
     def selectPlugin(self, controller: DataController) -> None:
         """Extract the data of a plugin and show its widget in the data dock
@@ -196,7 +185,7 @@ class GUIVisu(QtWidgets.QMainWindow):
             area = self.toolBarArea(toolbar)
             used = used_widths.get(area, 0)
             width = toolbar.sizeHint().width()
-            new_row = 0 < used and self.width() < used + width
+            new_row = used > 0 and self.width() < used + width
             if new_row != self.toolBarBreak(toolbar):
                 if new_row:
                     self.insertToolBarBreak(toolbar)
@@ -310,7 +299,7 @@ class GUIVisu(QtWidgets.QMainWindow):
             self,
             "About Sp1NY",
             f"<b>Sp1NY</b> {version}<br>Speech vIsualisation and aNnotation in pYthon<br><br>"
-            f"Python {platform.python_version()}, Qt {QtCore.qVersion()}<br>MIT License<br>"
+            f"Python {platform.python_version()}, Qt {QtCore.qVersion()}<br>GNU GPL v3 License<br>"
             '<a href="https://github.com/sigmedia/sp1ny">github.com/sigmedia/sp1ny</a>',
         )
 

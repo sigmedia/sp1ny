@@ -1,3 +1,5 @@
+"""F0 overlay: the F0 track drawn over a spectrogram"""
+
 from __future__ import annotations
 
 import dataclasses

@@ -1,20 +1,12 @@
-# Regular expression
+"""HTK label files: one tier, times in units of 100 ns"""
+
 import pathlib
 import re
 
-# Import abstract class
-from ..model import AnnotationSet, Annotation
+from ..model import Annotation, AnnotationSet
 from . import AnnotationSerialiser
 
-###############################################################################
-# global constants
-###############################################################################
-
 HTK_UNIT = 10000000
-
-###############################################################################
-# Classes
-###############################################################################
 
 
 class HTKLabelSerialiser(AnnotationSerialiser):

@@ -1,6 +1,9 @@
+"""Spectrogram plugin: the analysis of Praat, computed in numpy for the visible part of the signal"""
+
 from spiny.core import register_plugin
-from .extractor import SpectrumExtractor
+
 from .control import SpectrumController
+from .extractor import SpectrumExtractor
 from .visualisation import SpectrogramPlotWidget
 
 sp_extractor = SpectrumExtractor()

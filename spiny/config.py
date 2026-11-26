@@ -14,7 +14,12 @@ from typing import Any
 import yaml
 from pyqtgraph.Qt import QtCore, QtGui
 
-from spiny.gui.shortcuts import DEFAULT_SHORTCUTS, SHORTCUTS, configure_shortcuts, configure_wheel
+from spiny.gui.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    SHORTCUTS,
+    configure_shortcuts,
+    configure_wheel,
+)
 from spiny.gui.theme import THEMES, configure_themes
 
 logger = logging.getLogger(__name__)

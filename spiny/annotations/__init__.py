@@ -1,15 +1,16 @@
+"""Annotations: the model, the files, the view of the tiers and the annotation tab"""
+
 from __future__ import annotations
 
 import pathlib
 from typing import Any
 
+from . import model
+from .control import AnnotationToolBar, get_controller
 from .io import AnnotationSerialiser
 from .io.htk_lab import HTKLabelSerialiser
-from .io.textgrid import TextGridSerialiser
 from .io.json import JSONSerialiser
-
-from .control import AnnotationToolBar, get_controller
-from . import model
+from .io.textgrid import TextGridSerialiser
 
 __all__ = [
     "AnnotationSerialiser",

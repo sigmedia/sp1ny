@@ -12,7 +12,7 @@ def controller(player):
     from spiny.annotations import get_controller
 
     controller = get_controller()
-    controller.update_current_annotation(None)
+    controller.updateCurrentAnnotation(None)
     return controller
 
 
@@ -20,13 +20,13 @@ def controller(player):
 def tier(controller, example_annotations):
     from spiny.annotations.visualisation import TierPlot
 
-    plot = TierPlot(tier_name="default", model=example_annotations, handle_segment=controller.update_current_annotation)
+    plot = TierPlot(tier_name="default", model=example_annotations, handle_segment=controller.updateCurrentAnnotation)
     plot.resize(800, 100)
     plot.show()
     plot.setXRange(0, 0.5)
     QtWidgets.QApplication.processEvents()
     yield plot
-    controller.update_current_annotation(None)
+    controller.updateCurrentAnnotation(None)
     plot.close()
 
 
@@ -50,14 +50,14 @@ def test_new_annotation_is_not_duplicated_by_panning(controller, tier, example_a
 
     annotation = Annotation(0.45, 0.49, "new")
     example_annotations.annotations["default"].append(annotation)
-    item = AnnotationItem(annotation, True, controller.update_current_annotation)
+    item = AnnotationItem(annotation, True, controller.updateCurrentAnnotation)
     tier.addItem(item)
     tier._items[id(annotation)] = item
     item.requestSelection()
 
     tier.setXRange(0.3, 0.6)
     tier.setXRange(0, 0.5)
-    rendered = [x for x in tier.getPlotItem().items if isinstance(x, AnnotationItem) and x._segment is annotation]
+    rendered = [x for x in tier.getPlotItem().items if isinstance(x, AnnotationItem) and x.segment is annotation]
     assert rendered == [item]
 
 
@@ -79,11 +79,11 @@ def test_delete_key(controller, tier, example_annotations):
 def test_invalid_time_edition_is_reverted(controller, tier, start, end):
     item = tier.annotation_items[0]
     item.requestSelection()
-    before = (item._segment.start_time, item._segment.end_time)
+    before = (item.segment.start_time, item.segment.end_time)
     controller._wStartTime.setText(start)
     controller._wEndTime.setText(end)
     controller.onTimeEdited()
-    assert (item._segment.start_time, item._segment.end_time) == before
+    assert (item.segment.start_time, item.segment.end_time) == before
     assert controller._wStartTime.text() == f"{before[0]:.4f}"
 
 
@@ -93,7 +93,7 @@ def test_valid_time_edition(controller, tier):
     controller._wStartTime.setText("0.01")
     controller._wEndTime.setText("0.15")  # NOTE: the next annotation starts at 0.195
     controller.onTimeEdited()
-    assert (item._segment.start_time, item._segment.end_time) == (0.01, 0.15)
+    assert (item.segment.start_time, item.segment.end_time) == (0.01, 0.15)
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ def view(controller, tmp_path):
 def test_hidden_tier_stays_hidden(controller, view):
     tiers = controller._list_tiers_widget
     tiers.item(0).setSelected(True)
-    controller._toggle_tier()
+    controller._toggleTiers()
     hidden = lambda: not view.tiers_dict["t1"].isVisibleTo(view.widget)  # noqa: E731
     assert hidden() and controller.model.ignored == {"t1"}
 
@@ -126,36 +126,36 @@ def test_hidden_tier_stays_hidden(controller, view):
     assert hidden()
 
     tiers.item(0).setSelected(True)
-    controller._toggle_tier()
+    controller._toggleTiers()
     assert not hidden() and controller.model.ignored == set()
 
 
 def test_add_and_remove_tiers(controller, view, monkeypatch, no_dialogs):
     for name in ("  ", "t1"):  # empty and duplicate names are rejected
         monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, _n=name, **k: (_n, True))
-        controller._add_tier()
+        controller.addTier()
     assert list(controller.model.annotations) == ["t1", "t2"] and len(no_dialogs) == 2
 
     controller._list_tiers_widget.item(0).setSelected(True)
-    controller._toggle_tier()
+    controller._toggleTiers()
     controller._list_tiers_widget.selectAll()
-    controller._remove_tiers()
+    controller._removeTiers()
     assert dict(controller.model.annotations) == {} and controller.model.ignored == set()
 
 
 def test_save_uses_the_chosen_format(controller, view, tmp_path, monkeypatch, no_dialogs):
     dialog = QtWidgets.QFileDialog
     monkeypatch.setattr(dialog, "getSaveFileName", lambda *a, **k: ("", ""))
-    controller._save_annotation_file()  # cancelled: nothing happens
+    controller._saveAnnotationFile()  # cancelled: nothing happens
 
     monkeypatch.setattr(
         dialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "o.TextGrid"), "JSON Files (*.json)")
     )
-    controller._save_annotation_file()
+    controller._saveAnnotationFile()
     assert (tmp_path / "o.TextGrid").read_text().startswith("File type")
 
     monkeypatch.setattr(dialog, "getSaveFileName", lambda *a, **k: (str(tmp_path / "noext"), "JSON Files (*.json)"))
-    controller._save_annotation_file()
+    controller._saveAnnotationFile()
     assert (tmp_path / "noext.json").exists()
     assert no_dialogs == []
 
@@ -163,9 +163,9 @@ def test_save_uses_the_chosen_format(controller, view, tmp_path, monkeypatch, no
 def test_load_errors_are_reported(controller, view, monkeypatch, no_dialogs):
     dialog = QtWidgets.QFileDialog
     monkeypatch.setattr(dialog, "getOpenFileName", lambda *a, **k: ("", ""))
-    controller._load_annotation_file()
+    controller._loadAnnotationFile()
     monkeypatch.setattr(dialog, "getOpenFileName", lambda *a, **k: (str(pathlib.Path("unknown.wav")), ""))
-    controller._load_annotation_file()
+    controller._loadAnnotationFile()
     assert [name for name, _ in no_dialogs] == ["critical"]
 
 
@@ -236,13 +236,13 @@ def empty_tier(controller):
     from spiny.annotations.visualisation import TierPlot
 
     model = AnnotationSet({"t": []}, set())
-    plot = TierPlot(tier_name="t", model=model, handle_segment=controller.update_current_annotation)
+    plot = TierPlot(tier_name="t", model=model, handle_segment=controller.updateCurrentAnnotation)
     plot.resize(800, 100)
     plot.setXRange(0, 1, padding=0)
     plot.show()
     QtWidgets.QApplication.processEvents()
     yield plot
-    controller.update_current_annotation(None)
+    controller.updateCurrentAnnotation(None)
     plot.close()
 
 
@@ -361,7 +361,7 @@ def test_full_context_label_shows_its_monophone(controller):
     assert item._text.textItem.toPlainText() == "aa"
     item.updateLabel("p^q-bb+c=d")
     assert item._text.textItem.toPlainText() == "bb"
-    assert item._segment.label == "p^q-bb+c=d"
+    assert item.segment.label == "p^q-bb+c=d"
 
 
 @pytest.fixture
@@ -379,7 +379,7 @@ def test_saving_several_tiers_as_lab_can_be_cancelled(controller, two_tiers, mon
     asked = []
     Button = QtWidgets.QMessageBox.StandardButton
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or Button.Cancel)
-    assert not controller._save_annotation_file()
+    assert not controller._saveAnnotationFile()
     assert not two_tiers.exists() and "b" in asked[0]
 
 
@@ -388,7 +388,7 @@ def test_edited_tier_left_out_of_a_lab_still_counts_as_unsaved(controller, two_t
     asked = []
     Button = QtWidgets.QMessageBox.StandardButton
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or Button.Save)
-    assert controller._save_annotation_file()
+    assert controller._saveAnnotationFile()
     assert two_tiers.read_text() == "0 10000000 x\n"
     assert len(asked) == 1
 

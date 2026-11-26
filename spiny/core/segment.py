@@ -1,3 +1,5 @@
+"""A segment of time, the base of an annotation"""
+
 from dataclasses import dataclass
 
 

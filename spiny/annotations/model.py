@@ -1,3 +1,5 @@
+"""The annotation model: labelled segments and the set of tiers"""
+
 import re
 from dataclasses import dataclass, field
 

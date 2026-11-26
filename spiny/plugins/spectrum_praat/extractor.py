@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-
 import numpy as np
 
 from spiny.core import player
@@ -28,12 +27,12 @@ class SpectrumPraatExtractor:
 
     Attributes
     ----------
-    _spectrum : np.ndarray
+    spectrum : np.ndarray
         The spectrogram, shape (nb_frames, nb_bins), dtype uint8: the codes 0 and 255 correspond to
         (maximum - dynamic_range) dB and the maximum (in dB)
-    _frameshift : float
+    frameshift : float
         The time step between two frames, in seconds
-    _cutoff : tuple(float, float)
+    cutoff : tuple(float, float)
         The (min, max) frequency range of the bins, in Hz
     """
 
@@ -41,11 +40,11 @@ class SpectrumPraatExtractor:
     MARGIN = 0.05
 
     def __init__(self, dynamic_range: float = 70.0, chunk_duration: float = 30.0) -> None:
-        self._spectrum: np.ndarray = np.zeros((10, 10), dtype=np.uint8)
+        self.spectrum: np.ndarray = np.zeros((10, 10), dtype=np.uint8)
         self._dynamic_range = dynamic_range
         self._chunk_duration = chunk_duration
-        self._frameshift = 0.002
-        self._cutoff = (0.0, 5000.0)
+        self.frameshift = 0.002
+        self.cutoff = (0.0, 5000.0)
 
     def _chunks(self) -> Iterator[tuple[np.ndarray, Any]]:
         """Compute the Praat spectrogram (power, Pa²/Hz) chunk by chunk
@@ -81,7 +80,7 @@ class SpectrumPraatExtractor:
 
     def release(self) -> None:
         """Free the extracted data (the plugin is not displayed anymore)"""
-        self._spectrum = np.zeros((10, 10), dtype=np.uint8)
+        self.spectrum = np.zeros((10, 10), dtype=np.uint8)
 
     def extract(self) -> np.ndarray:
         """Compute the spectrogram of the loaded signal
@@ -93,7 +92,7 @@ class SpectrumPraatExtractor:
         Returns
         -------
         np.ndarray
-            The spectrogram (see the `_spectrum` attribute)
+            The spectrogram (see the `spectrum` attribute)
 
         Notes
         -----
@@ -107,8 +106,8 @@ class SpectrumPraatExtractor:
                 maximum = max(maximum, float(power.max()))
             nb_frames += power.shape[0]
             nb_bins = power.shape[1]
-            self._frameshift = spectrogram.get_time_step()
-            self._cutoff = (spectrogram.ymin, spectrogram.ymax)
+            self.frameshift = spectrogram.get_time_step()
+            self.cutoff = (spectrogram.ymin, spectrogram.ymax)
 
         # Pass 2: decibels relative to the maximum, mapped on [0, 255] over the dynamic range
         top_db = 10 * np.log10(max(maximum, 1e-30))
@@ -122,5 +121,5 @@ class SpectrumPraatExtractor:
             ).astype(np.uint8)
             position += power.shape[0]
 
-        self._spectrum = spectrum
-        return self._spectrum
+        self.spectrum = spectrum
+        return self.spectrum

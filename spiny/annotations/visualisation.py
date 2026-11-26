@@ -1,47 +1,42 @@
+"""View of the annotations: a dock of tiers, one plot per tier and one item per visible annotation"""
+
 from __future__ import annotations
 
-from collections.abc import Callable
 import math
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
-from pyqtgraph.GraphicsScene.mouseEvents import HoverEvent, MouseClickEvent
-
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from pyqtgraph.dockarea import Dock
+from pyqtgraph.GraphicsScene.mouseEvents import HoverEvent, MouseClickEvent
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from spiny.core import player
 from spiny.gui import theme
 from spiny.gui.items import PlayheadLine, SegmentItem, WheelViewBox
 from spiny.gui.shortcuts import shortcut
+
 from .model import Annotation, AnnotationSet, display_label
-from spiny.core import player
 
 #: Two boundaries closer than this, in seconds, are aligned
 ALIGNMENT_TOLERANCE = 0.001
 
 
 class AnnotationDock(Dock):
-    """Dock containing annotation informations
+    """Dock of the annotation tiers: one plot per tier, in a scrolling area, following the time axis of the waveform
 
-    Attributes
+    Parameters
     ----------
-    annotation: spiny.annotation.AnnotationLoader
-        The annotation loader object
-
+    name : str
+        The title of the dock
+    size : tuple(int, int)
+        The default size of the dock
+    wav_plot : pg.PlotWidget
+        The waveform plot, whose time axis the tiers share
     """
 
     def __init__(self, name: str, size: tuple[int, int], wav_plot: pg.PlotWidget) -> None:
-        """
-        Parameters
-        ----------
-        size : type
-            description
-
-        annotation: spiny.annotation.AnnotationLoader
-            The annotation loader object
-
-        """
         Dock.__init__(self, name=name, size=size)
 
         self.startPos = None
@@ -95,7 +90,7 @@ class AnnotationDock(Dock):
         self.plotAnnotation()
 
     def plotAnnotation(self) -> None:
-        """Helper to render the annotations"""
+        """Create one plot per tier of the model (the hidden tiers are created hidden), linked to the waveform"""
         if self._model is None:
             return
 
@@ -103,7 +98,7 @@ class AnnotationDock(Dock):
         for k in self._model.annotations:
             # NOTE: hidden (ignored) tiers are built too, only hidden, so that they can be shown again
             annotation_plot = TierPlot(
-                name="%s_%s" % (self.name(), k),
+                name=f"{self.name()}_{k}",
                 tier_name=k,
                 model=self._model,
                 handle_segment=self._handle_segment,
@@ -114,8 +109,7 @@ class AnnotationDock(Dock):
             annotation_plot.getAxis("left").setLabel(k)
 
             if len(self._model.annotations[k]) > 0:
-                if T_max < self._model.annotations[k][-1].end_time:
-                    T_max = self._model.annotations[k][-1].end_time
+                T_max = max(T_max, self._model.annotations[k][-1].end_time)
 
             self.vbox.addWidget(annotation_plot)
             annotation_plot.setVisible(k not in self._model.ignored)
@@ -141,7 +135,7 @@ class AnnotationDock(Dock):
     def waveform_selection(self) -> tuple[float, float] | None:
         """tuple(float, float) or None: The (start, end) times of the region selected on the waveform, if any"""
         region = self._wav_plot.getViewBox()._dragPoint
-        return None if region is None else (region._segment.start_time, region._segment.end_time)
+        return None if region is None else (region.segment.start_time, region.segment.end_time)
 
     @property
     def tiers_dict(self) -> dict[str, TierPlot]:
@@ -238,7 +232,7 @@ class TierPlot(pg.PlotWidget):
         self._editor.editingFinished.connect(self._endEdition)  # Enter, or the keyboard going elsewhere
         self.getViewBox().sigResized.connect(self.placeEditor)
         self.applyTheme()
-        self.scene().sigMouseClicked.connect(self.mouse_clicked)
+        self.scene().sigMouseClicked.connect(self.onMouseClicked)
         self._start_time: float | None = None
 
         self.addItem(PlayheadLine(), ignoreBounds=True)
@@ -450,7 +444,7 @@ class TierPlot(pg.PlotWidget):
             return
 
         assert item is not None
-        label = item._segment.label
+        label = item.segment.label
         if editor.isHidden():
             editor.setText(label)
         elif editor.text() != label:
@@ -529,12 +523,12 @@ class TierPlot(pg.PlotWidget):
         # Delete annotation from model (by identity: two annotations can be equal)
         tier = self._model.annotations[self._tier_name]
         for i, an in enumerate(tier):
-            if an is item._segment:
+            if an is item.segment:
                 del tier[i]
                 break
         self._notifyChanged()
 
-    def mouse_clicked(self, ev: MouseClickEvent) -> None:
+    def onMouseClicked(self, ev: MouseClickEvent) -> None:
         """Move the playhead to a left click in an empty area of the tier; two of them create an annotation
 
         With the Shift key, the playhead (and so a playback) is left alone. A double-click or a click on an
@@ -573,18 +567,32 @@ class TierPlot(pg.PlotWidget):
 
 
 class AnnotationItem(SegmentItem):
-    """Item to visualize an annotation.
+    """Item showing an annotation: a region with its label, whose boundaries can be dragged
 
-    An annotation is a segment with a label
+    A click selects the annotation, a double click zooms on it (or back), and a double click with Ctrl plays it.
 
-    Attributes
+    Parameters
     ----------
-    label : str
-        The label of the annotation
-
+    annotation : Annotation
+        The annotation shown (it is modified in place when the item is moved or edited)
+    showLabel : bool, optional
+        True to show the label. (default: True)
+    handle_edit : callable, optional
+        Function called with the item to select (or None to clear the selection); without it the item cannot be
+        selected. (default: None)
+    handle_moves : callable, optional
+        Function called with the (old, new) times of the boundaries which have been moved. (default: None)
+    limits : callable, optional
+        Function giving the earliest start and the latest end of an annotation, so that it does not overlap the others
+        of its tier. (default: None, i.e. no limit)
     """
 
     _segment: Annotation  # NOTE: an annotation item always renders an Annotation (a labelled Segment)
+
+    @property
+    def segment(self) -> Annotation:
+        """Annotation: The annotation shown (modified in place when the item is moved or edited)"""
+        return self._segment
 
     def __init__(
         self,
@@ -594,26 +602,6 @@ class AnnotationItem(SegmentItem):
         handle_moves: Callable[[list[tuple[float, float]]], None] | None = None,
         limits: Callable[[Annotation], tuple[float, float]] | None = None,
     ) -> None:
-        """
-        Parameters
-        ----------
-        annotation : spiny.annotations.model.Annotation
-            the annotation to render (it is modified in place when the item is moved or edited)
-
-        showLabel : bool, optional
-            Show the label (or not). (default: True)
-
-        handle_edit : callable, optional
-            Function called with the item to select (or None to clear the selection); without it the
-            item cannot be selected. (default: None)
-
-        handle_moves : callable, optional
-            Function called with the (old, new) times of the boundaries which have been moved. (default: None)
-
-        limits : callable, optional
-            Function giving the earliest start and the latest end of an annotation, so that it does not overlap the
-            others of its tier. (default: None, i.e. no limit)
-        """
         super().__init__(annotation, movable=True)
         self._limits = limits
 
@@ -650,7 +638,6 @@ class AnnotationItem(SegmentItem):
         ev : MouseHoverEvent
             the mouse hover event
         """
-
         if (not ev.isExit()) and ev.acceptDrags(QtCore.Qt.LeftButton):
             self.setMouseHover(True)
         else:
@@ -711,7 +698,7 @@ class AnnotationItem(SegmentItem):
         if moves and self._handle_moves is not None:
             self._handle_moves(moves)
 
-    def _update_bounds(self, ev: pg.LinearRegionItem) -> None:
+    def _updateBounds(self, ev: pg.LinearRegionItem) -> None:
         """Update the segment from the lines and move the label to the middle of the segment
 
         Parameters
@@ -720,16 +707,16 @@ class AnnotationItem(SegmentItem):
             The item whose region changed (sent by sigRegionChangeFinished)
         """
         self._onRegionChanged()  # NOTE: the last step of a drag only comes with the signal of the end of the drag
-        super()._update_bounds(ev)
+        super()._updateBounds(ev)
         self._text.setPos((self._segment.start_time + self._segment.end_time) / 2, 0.5)
 
     def mouseClickEvent(self, ev: MouseClickEvent) -> None:
-        """The click event handler.
+        """Select the annotation on a click; zoom on it (or back), or play it with Ctrl, on a double click
 
         Parameters
         ----------
-        ev : pg.QMouseEvent
-
+        ev : MouseClickEvent
+            The click event
         """
         # NOTE: deliberately skip SegmentItem.mouseClickEvent (its Shift+double-click "remove the segment"
         #       only makes sense in a SelectableViewBox); naming the class explicitly keeps this correct for subclasses

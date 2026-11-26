@@ -1,8 +1,11 @@
-from .plugin_management import DataController
-from .plugin_management import DataDock
-from .plugin_management import plugin_entry_dict
-from .plugin_management import register_plugin
+"""Core of Sp1NY: the player, the segments and the framework of the visualisation plugins"""
 
+from .plugin_management import (
+    DataController,
+    DataDock,
+    plugin_entry_dict,
+    register_plugin,
+)
 from .segment import Segment
 from .wav import player
 

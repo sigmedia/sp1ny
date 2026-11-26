@@ -1,12 +1,13 @@
+"""Framework of the visualisation plugins: the controller interface, the dock and the registration"""
+
 from __future__ import annotations
 
 from collections.abc import Collection
 from typing import Any, Literal
 
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtWidgets
-
 from pyqtgraph.dockarea import Dock
+from pyqtgraph.Qt import QtWidgets
 
 
 class DataController:
@@ -124,6 +125,11 @@ class DataDock(Dock):
         Dock.__init__(self, name="Place Hold", size=size)
 
         self._data_plot: Any = None
+
+    @property
+    def data_plot(self) -> Any:
+        """DataWidget or pg.PlotWidget or None: The widget of the selected data plugin, if any"""
+        return self._data_plot
 
     def removeWidget(self, widget: QtWidgets.QWidget) -> None:
         """Remove a widget from the dock (it is detached, not destroyed, so it can be shown again)

@@ -12,7 +12,6 @@ revised one: the darkest blues differ by up to about 20/255.
 
 from __future__ import annotations
 
-
 import copy
 
 import numpy as np

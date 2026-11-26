@@ -1,3 +1,5 @@
+"""Mask overlay: a matrix from a numpy file hiding the spectrogram where it is low"""
+
 from __future__ import annotations
 
 import os

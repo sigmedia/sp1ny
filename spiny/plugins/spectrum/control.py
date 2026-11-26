@@ -1,3 +1,5 @@
+"""Controller of the spectrogram plugin: its control panel and the analysis in the background"""
+
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -8,6 +10,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets, isQObjectAlive
 
 from spiny.core import DataController, player
 from spiny.gui.helpers.widgets import LabelledSlider
+
 from .extractor import (
     DB_FLOOR,
     DEFAULT_DB_RANGE,

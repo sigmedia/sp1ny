@@ -16,7 +16,7 @@ def test_extended_combobox_completer(qapp):
     box.addItems(["a", "b"])
     emitted = []
     box.textActivated.connect(emitted.append)
-    box.on_completer_activated("b")
+    box.onCompleterActivated("b")
     assert box.currentText() == "b" and emitted == ["b"]
 
 
@@ -267,7 +267,7 @@ def test_reloading_clears_the_selected_annotation(window):
     annotations.resetView()
     window._visualisation_area._dock_wav.wav_plot.setXRange(0, 0.3, padding=0)
     item = window._visualisation_area._dock_annotation.tiers_dict["tier"].annotation_items[0]
-    annotations.update_current_annotation(item)
+    annotations.updateCurrentAnnotation(item)
     annotations.resetView()
     assert annotations._current_annotation is None
 
@@ -516,7 +516,7 @@ def test_loading_a_file_asks_about_unsaved_annotations(window, monkeypatch, tmp_
     monkeypatch.setattr(
         QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: pytest.fail("must not ask for a file")
     )
-    controller._load_annotation_file()
+    controller._loadAnnotationFile()
     assert controller.model is model
     controller.setAnnotationModel(AnnotationSet({}, set()))
 
@@ -1348,7 +1348,7 @@ def two_locked_tiers(window):
 
 def rendered(controller, tier, index):
     annotation = controller.model.annotations[tier][index]
-    return next(i for i in controller.view.tiers_dict[tier].annotation_items if i._segment is annotation)
+    return next(i for i in controller.view.tiers_dict[tier].annotation_items if i.segment is annotation)
 
 
 def bounds(controller, tier):
@@ -1434,7 +1434,7 @@ def test_several_steps_of_a_drag_stay_aligned(two_locked_tiers):
 
 def test_editing_the_times_moves_the_aligned_boundaries(two_locked_tiers):
     controller = two_locked_tiers
-    controller.update_current_annotation(rendered(controller, "a", 0))
+    controller.updateCurrentAnnotation(rendered(controller, "a", 0))
     controller._wEndTime.setText("0.45")
     controller.onTimeEdited()
     assert bounds(controller, "b")[0] == (0.2, 0.45)
@@ -1496,7 +1496,7 @@ def test_toolbar_adds_an_annotation_from_the_playhead_and_removes_it(window, two
     annotation = controller.model.annotations["c"][0]
     # From the playhead, until the next annotation: the selected tier is c
     assert annotation.start_time == pytest.approx(0.05) and annotation.end_time == pytest.approx(0.2)
-    assert controller._current_annotation._segment is annotation
+    assert controller._current_annotation.segment is annotation
 
     bar.buttons["remove_annotation"].click()
     assert annotation not in controller.model.annotations["c"]
@@ -1597,7 +1597,7 @@ def check_undo_redo(controller, operation):
 
 def test_undo_adding_a_tier(window, history, monkeypatch):
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("new", True))
-    check_undo_redo(history, history._add_tier)
+    check_undo_redo(history, history.addTier)
     assert "new" in history.view.tiers_dict
     assert [history._list_tiers_widget.item(r).text() for r in range(3)] == ["a", "b", "new"]
 
@@ -1613,7 +1613,7 @@ def test_undo_removing_a_tier(history):
 def test_undo_hiding_and_locking_tiers(history):
     def hide():
         history._list_tiers_widget.item(0).setSelected(True)
-        history._toggle_tier()
+        history._toggleTiers()
 
     check_undo_redo(history, hide)
     assert not history.view.tiers_dict["a"].isVisibleTo(history.view) and "a" in history.model.ignored
@@ -1635,7 +1635,7 @@ def test_undo_reordering_tiers(history):
         widget = history._list_tiers_widget
         item = widget.takeItem(0)
         widget.addItem(item)
-        history._update_order()
+        history._updateOrder()
 
     check_undo_redo(history, reorder)
     assert list(history.model.annotations) == ["b", "a"]
@@ -1650,7 +1650,7 @@ def test_undo_adding_and_removing_annotations(window, history):
     player.seek(0.05)
     check_undo_redo(history, history.addAnnotation)
     player.seek(0.0)
-    history.update_current_annotation(rendered(history, "a", 1))
+    history.updateCurrentAnnotation(rendered(history, "a", 1))
 
     before = len(history._undo_stack)
     history.removeCurrentAnnotation()
@@ -1679,7 +1679,7 @@ def test_a_drag_is_one_step_and_includes_the_locked_tiers(window, history):
 
 def test_undo_typing_a_time(history):
     def edit():
-        history.update_current_annotation(rendered(history, "a", 0))
+        history.updateCurrentAnnotation(rendered(history, "a", 0))
         history._wEndTime.setText("0.45")
         history.onTimeEdited()
 
@@ -1689,7 +1689,7 @@ def test_undo_typing_a_time(history):
 def test_a_typed_label_is_one_step(history):
     from pyqtgraph.Qt import QtTest
 
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     before = len(history._undo_stack)
     QtTest.QTest.keyClicks(history._wLabel, "abc")
     assert len(history._undo_stack) == before  # nothing yet while typing
@@ -1702,7 +1702,7 @@ def test_a_typed_label_is_one_step(history):
 def test_label_being_typed_is_undone_too(history):
     from pyqtgraph.Qt import QtTest
 
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     QtTest.QTest.keyClicks(history._wLabel, "z")
     history.undo()  # no Enter before
     assert history.model.annotations["a"][0].label == "x"
@@ -1776,7 +1776,7 @@ def test_about(window, monkeypatch):
     shown = []
     monkeypatch.setattr(QtWidgets.QMessageBox, "about", lambda *a: shown.append(a[2]))
     menu_entries(window, "Help")["About Sp1NY..."].trigger()
-    assert "Sp1NY" in shown[0] and "MIT" in shown[0]
+    assert "Sp1NY" in shown[0] and "GPL" in shown[0]
 
 
 @pytest.fixture
@@ -1920,7 +1920,7 @@ def test_ipa_palette_opens_on_a_click_and_closes_on_the_next(window, history):
 
     window.findChild(QtWidgets.QTabWidget).setCurrentIndex(1)
     box = history._ipa_box.findChildren(CollapsibleBox)[0]
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     for expected in (True, False):
         box.toggle_button.click()
         assert box.content_area.isVisible() is expected
@@ -1929,7 +1929,7 @@ def test_ipa_palette_opens_on_a_click_and_closes_on_the_next(window, history):
 
 def test_ipa_symbol_goes_in_the_label_of_the_annotation_as_one_step(history):
     assert not history._ipa_box.isEnabled()  # nothing is selected: no label to insert in
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     before = len(history._undo_stack)
     ipa_button(history, "ʃ").click()
     ipa_button(history, "◌\u0303").click()  # shown on a dotted circle, inserted alone
@@ -1961,7 +1961,7 @@ def edited(window, history):
 
     window.activateWindow()
     assert QtTest.QTest.qWaitForWindowActive(window, 2000)
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     tier = history.view.tiers_dict["a"]
     tier.setFocus()
     process_events()
@@ -2007,10 +2007,10 @@ def test_edition_of_the_label_ends_with_the_selection(edited):
     history, tier = edited
     history.editLabel()
     process_events()
-    history.update_current_annotation(rendered(history, "a", 1))
+    history.updateCurrentAnnotation(rendered(history, "a", 1))
     process_events()
     assert tier._editor.isHidden() and rendered(history, "a", 0)._text.isVisible()
-    history.update_current_annotation(None)
+    history.updateCurrentAnnotation(None)
     history.editLabel()  # nothing is selected: nothing to edit
     assert tier._editor.isHidden()
 
@@ -2064,7 +2064,7 @@ def test_a_whole_annotation_stops_at_its_neighbour_and_keeps_its_duration(histor
 
 
 def test_typed_times_cannot_cover_another_annotation(history):
-    history.update_current_annotation(rendered(history, "a", 0))
+    history.updateCurrentAnnotation(rendered(history, "a", 0))
     history._wEndTime.setText("0.95")
     history.onTimeEdited()
     assert bounds(history, "a") == [(0.2, 0.5), (0.5, 0.9)] and history._wEndTime.text() == "0.5000"

@@ -1,7 +1,10 @@
+"""Raw data plugin: precomputed coefficients read from a binary file"""
+
 from spiny.core import register_plugin
+
+from .control import RawDataController
 from .extractor import RawDataExtractor
 from .visualisation import RawDataPlotWidget
-from .control import RawDataController
 
 extractor = RawDataExtractor()
 widget = RawDataPlotWidget(extractor)

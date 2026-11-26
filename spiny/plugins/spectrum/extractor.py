@@ -7,8 +7,8 @@ Only the requested time range is analysed, by blocks of frames (in parallel), an
 from __future__ import annotations
 
 import math
-import weakref
 import os
+import weakref
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -66,11 +66,6 @@ def quantize_db(magnitude: np.ndarray, reference: float, amin: float = 1e-5) -> 
     db -= DB_FLOOR  # same mapping as db_to_code, done in place on the whole block
     db *= 255.0 / -DB_FLOOR
     return np.rint(db).astype(np.uint8)
-
-
-###############################################################################
-# Analysis
-###############################################################################
 
 
 #: The window shapes of Praat

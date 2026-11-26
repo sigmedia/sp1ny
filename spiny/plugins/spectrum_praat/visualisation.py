@@ -1,8 +1,11 @@
+"""Plot of the Spectrogram (Praat) plugin"""
+
 from __future__ import annotations
 
 from pyqtgraph.Qt import QtWidgets
 
 from spiny.gui.widgets import DataWidget
+
 from .extractor import SpectrumPraatExtractor
 
 
@@ -25,4 +28,4 @@ class SpectrogramPraatPlotWidget(DataWidget):
         """Render the spectrogram of the extractor"""
         extractor = self._spectrum_extractor
         # NOTE: Praat gives the frameshift in seconds already
-        self.setMatrix(extractor._spectrum, extractor._frameshift, extractor._cutoff, levels=(0, 255))  # 8-bit codes
+        self.setMatrix(extractor.spectrum, extractor.frameshift, extractor.cutoff, levels=(0, 255))  # 8-bit codes

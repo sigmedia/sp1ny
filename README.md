@@ -163,4 +163,4 @@ The application is created in `packaging/dist`.
 
 ## License
 
-Sp1NY is released under the MIT License, see [LICENSE](LICENSE).
+Sp1NY is released under the GNU General Public License v3, see [LICENSE](LICENSE).

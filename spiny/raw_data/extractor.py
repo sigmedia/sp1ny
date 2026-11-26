@@ -1,3 +1,5 @@
+"""Loading of precomputed coefficients, memory-mapped"""
+
 from __future__ import annotations
 
 import os
@@ -14,12 +16,15 @@ class RawDataExtractor:
 
     Attributes
     ----------
-    _data : np.ndarray
+    data : np.ndarray
         The coefficients (a read-only memory map), shape (nb_frames, dimension)
+    frameshift : float
+        The time between two frames, in milliseconds
     """
 
     def __init__(self) -> None:
-        self._data: np.ndarray = np.zeros((0, 1), dtype=np.float32)
+        self.data: np.ndarray = np.zeros((0, 1), dtype=np.float32)
+        self.frameshift = 5.0
 
     def loadCoefficientFile(self, coefficient_file: str, dimension: int, frameshift: float) -> None:
         """Define the coefficient file to load (it is read by `extract`)
@@ -35,11 +40,11 @@ class RawDataExtractor:
         """
         self._coefficient_file = coefficient_file
         self._dimension = dimension
-        self._frameshift = frameshift
+        self.frameshift = frameshift
 
     def release(self) -> None:
         """Free the extracted data (the plugin is not displayed anymore)"""
-        self._data = np.zeros((0, 1), dtype=np.float32)  # also closes the memory map
+        self.data = np.zeros((0, 1), dtype=np.float32)  # also closes the memory map
 
     def extract(self) -> np.ndarray:
         """Load the coefficients: a headerless binary file of native-endian float32 values
@@ -74,7 +79,7 @@ class RawDataExtractor:
             data = np.memmap(self._coefficient_file, dtype=np.float32, mode="r", shape=(nb_values,))
 
         if self._dimension < 0:
-            self._data = data.reshape((-1, -self._dimension))
+            self.data = data.reshape((-1, -self._dimension))
         else:
-            self._data = data.reshape((self._dimension, -1)).T
-        return self._data
+            self.data = data.reshape((self._dimension, -1)).T
+        return self.data

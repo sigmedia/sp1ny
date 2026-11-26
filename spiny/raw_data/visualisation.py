@@ -1,8 +1,11 @@
+"""Plot of the raw data plugin"""
+
 from __future__ import annotations
 
 from pyqtgraph.Qt import QtWidgets
 
 from spiny.gui.widgets import DataWidget
+
 from .extractor import RawDataExtractor
 
 
@@ -23,6 +26,6 @@ class RawDataPlotWidget(DataWidget):
 
     def refresh(self) -> None:
         """Render the coefficients of the extractor (the display levels are estimated from the data)"""
-        data = self._data_extractor._data
-        frame_duration = self._data_extractor._frameshift / 1000  # the frameshift is in milliseconds
+        data = self._data_extractor.data
+        frame_duration = self._data_extractor.frameshift / 1000  # the frameshift is in milliseconds
         self.setMatrix(data, frame_duration, (0, data.shape[1]))

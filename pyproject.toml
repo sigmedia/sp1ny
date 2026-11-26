@@ -11,7 +11,7 @@ authors = [
 ]
 description = "Speech vIsualisation and aNnotation in pYthon"
 readme = "README.md"
-license = "GPL"
+license = "GPL-3.0-or-later"
 classifiers = [
   'Development Status :: 3 - Alpha',
   # Audience
@@ -20,7 +20,7 @@ classifiers = [
   'Topic :: Multimedia :: Sound/Audio :: Speech',
   'Topic :: Scientific/Engineering :: Information Analysis',
   'Topic :: Scientific/Engineering :: Visualization',
-  'License :: OSI Approved :: MIT License',
+  'License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)',
   'Programming Language :: Python :: 3',
   'Programming Language :: Python :: 3.13',
 ]
@@ -70,7 +70,9 @@ python_version = "3.13"
 ignore_missing_imports = true
 follow_imports = "silent"
 files = ["spiny"]
-exclude = ["spiny/plugins/wavelet/"]  # not type-annotated yet
+# Every function is typed
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
 
 [tool.black]
 line-length = 120

@@ -1,3 +1,5 @@
+"""Annotation tab and toolbar: files, tiers, edition of the selected annotation, IPA palettes, undo history"""
+
 from __future__ import annotations
 
 import os
@@ -8,21 +10,21 @@ from collections.abc import Callable
 from typing import Any
 
 from ipapy import IPA_CHARS
-from ipapy.ipachar import IPAConsonant, IPASuprasegmental, IPADiacritic, IPAVowel
+from ipapy.ipachar import IPAConsonant, IPADiacritic, IPASuprasegmental, IPAVowel
 from pyqtgraph import QtCore, QtGui, QtWidgets
 from pyqtgraph.Qt import isQObjectAlive
 
 from ..core import player
 from ..gui import theme
-from ..gui.icons import ToolBarButton, transport_icon
 from ..gui.helpers.widgets import CompactList
+from ..gui.icons import ToolBarButton, transport_icon
 from ..gui.widgets import CollapsibleBox
 from .io import AnnotationSerialiser
+from .io.htk_lab import HTKLabelSerialiser
+from .io.json import JSONSerialiser
+from .io.textgrid import TextGridSerialiser
 from .model import Annotation, AnnotationSet
 from .visualisation import AnnotationDock, AnnotationItem
-from .io.htk_lab import HTKLabelSerialiser
-from .io.textgrid import TextGridSerialiser
-from .io.json import JSONSerialiser
 
 # Supported annotation formats: file dialog filter => (extension, serialiser class)
 ANNOTATION_FORMATS = {
@@ -49,6 +51,11 @@ def serialiser_for(annotation_file: pathlib.Path) -> AnnotationSerialiser:
 
 class QListWidgetItemHideable(QtWidgets.QListWidgetItem):
     """Tier list entry remembering whether its tier is hidden
+
+    Parameters
+    ----------
+    args, kwargs
+        Passed to QtWidgets.QListWidgetItem
 
     Notes
     -----
@@ -124,7 +131,7 @@ class AnnotationToolBar(QtWidgets.QWidget):
         layout.setSpacing(4)
         self.buttons = {}
         for icon, tooltip, action, slot in (
-            ("add_tier", "Add a tier", "add_tier", controller._add_tier),
+            ("add_tier", "Add a tier", "add_tier", controller.addTier),
             ("remove_tier", "Remove the selected tiers", "remove_tier", controller.removeSelectedTiers),
             ("add_annotation", "Add an annotation", "add_annotation", controller.addAnnotation),
             (
@@ -145,7 +152,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
     """Annotation tab: file loading/saving, tier list, edition of the selected annotation, IPA palettes
 
     The layout owns the annotation model (an AnnotationSet) and keeps the annotation dock (the view) in
-    sync with it. It is also the owner of the selected annotation, see update_current_annotation.
+    sync with it. It is also the owner of the selected annotation, see updateCurrentAnnotation.
 
     Parameters
     ----------
@@ -178,10 +185,10 @@ class ControlLayout(QtWidgets.QVBoxLayout):
 
         # Generate the necessary widgets
         self._current_annotation: AnnotationItem | None = None
-        self._file_box = self._generate_file_box()
-        self._info_box = self._generate_general_box()
-        self._tier_box = self._generate_tier_box()
-        self._ipa_box = self._generate_IPA_box()
+        self._file_box = self._createFileBox()
+        self._info_box = self._createAnnotationBox()
+        self._tier_box = self._createTierBox()
+        self._ipa_box = self._createIpaBox()
 
         # Add the widgets
         box_layout.addWidget(self._file_box)
@@ -311,7 +318,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
             Button.Save,
         )
         if answer == Button.Save:
-            return self._save_annotation_file()
+            return self._saveAnnotationFile()
         return answer == Button.Discard
 
     def setView(self, annotation_dock: AnnotationDock) -> None:
@@ -324,7 +331,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         """
         self._view = annotation_dock
 
-    def _generate_file_box(self) -> QtWidgets.QGroupBox:
+    def _createFileBox(self) -> QtWidgets.QGroupBox:
         """Create the box showing the current annotation file, with the load and save buttons
 
         Returns
@@ -343,13 +350,13 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         file_box_layout.addWidget(self._wCurrentFile, 1, 1)
 
         self._bLoadFile = QtWidgets.QPushButton("Load File")
-        self._bLoadFile.clicked.connect(self._load_annotation_file)
+        self._bLoadFile.clicked.connect(self._loadAnnotationFile)
         self._bLoadFile.setDefault(False)
         self._bLoadFile.setAutoDefault(False)
         file_box_layout.addWidget(self._bLoadFile)
 
         self._bSaveFile = QtWidgets.QPushButton("Save File")
-        self._bSaveFile.clicked.connect(self._save_annotation_file)
+        self._bSaveFile.clicked.connect(self._saveAnnotationFile)
         self._bSaveFile.setDefault(False)
         self._bSaveFile.setAutoDefault(False)
         file_box_layout.addWidget(self._bSaveFile)
@@ -359,7 +366,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
 
         return file_box
 
-    def _generate_tier_box(self) -> QtWidgets.QGroupBox:
+    def _createTierBox(self) -> QtWidgets.QGroupBox:
         """Create the box listing the tiers, with the add/remove/hide buttons
 
         The list can be reordered by drag and drop.
@@ -377,31 +384,30 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         buttons_layout = QtWidgets.QHBoxLayout()
         self._add_button = QtWidgets.QPushButton("+", tier_box)
         buttons_layout.addWidget(self._add_button)
-        self._add_button.clicked.connect(self._add_tier)
+        self._add_button.clicked.connect(self.addTier)
 
         self._remove_button = QtWidgets.QPushButton("-", tier_box)
         buttons_layout.addWidget(self._remove_button)
-        self._remove_button.clicked.connect(self._remove_tiers)
+        self._remove_button.clicked.connect(self._removeTiers)
 
         self._hide_button = QtWidgets.QPushButton("hide/show", tier_box)
         buttons_layout.addWidget(self._hide_button)
-        self._hide_button.clicked.connect(self._toggle_tier)
+        self._hide_button.clicked.connect(self._toggleTiers)
         tier_box_layout.addLayout(buttons_layout)
 
         # Add the list
         self._list_tiers_widget = TierList(tier_box)
         self._list_tiers_widget.setSelectionMode(QtWidgets.QAbstractItemView.MultiSelection)
         self._list_tiers_widget.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
-        self._list_tiers_widget.model().rowsMoved.connect(self._update_order)
+        self._list_tiers_widget.model().rowsMoved.connect(self._updateOrder)
         tier_box_layout.addWidget(self._list_tiers_widget)
         tier_box.setLayout(tier_box_layout)
 
         return tier_box
 
-    def _toggle_tier(self) -> None:
+    def _toggleTiers(self) -> None:
         """Hide the selected tiers which are shown and show the selected tiers which are hidden"""
-        # Remove from the model
-        for idx, item in enumerate(self._list_tiers_widget.selectedItems()):
+        for item in self._list_tiers_widget.selectedItems():
             item.toggleTierHidden()
             if item.isTierHidden():
                 self._model.ignored.add(item.text())
@@ -413,7 +419,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
             item.setSelected(False)
         self.commit()
 
-    def _update_order(self) -> None:
+    def _updateOrder(self) -> None:
         """Reorder the tiers of the model as in the list (after a drag and drop) and redraw them"""
         new_order = dict()
         for item_idx in range(self._list_tiers_widget.count()):
@@ -426,9 +432,8 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         self.resetView()
         self.commit()
 
-    def _remove_tiers(self) -> None:
+    def _removeTiers(self) -> None:
         """Remove the selected tiers from the model and the list, and redraw the tiers"""
-
         # Remove from the model
         list_index = []
         for item in self._list_tiers_widget.selectedItems():
@@ -465,7 +470,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
     def removeSelectedTiers(self) -> None:
         """Remove the tiers selected in the list"""
         if self._list_tiers_widget.selectedItems():
-            self._remove_tiers()
+            self._removeTiers()
         else:
             self._inform("Select the tiers to remove in the list of tiers.")
 
@@ -525,7 +530,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         """
         QtWidgets.QMessageBox.information(self._tier_box, "Annotations", message)
 
-    def _add_tier(self) -> None:
+    def addTier(self) -> None:
         """Ask for the name of a new (empty) tier and add it; empty and existing names are refused"""
         tier_name, ok = QtWidgets.QInputDialog.getText(self._tier_box, "New tier", "Enter the name of the tier:")
         if not ok:
@@ -546,7 +551,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         self._list_tiers_widget.addItem(item)
         self.commit()
 
-    def _generate_general_box(self) -> QtWidgets.QGroupBox:
+    def _createAnnotationBox(self) -> QtWidgets.QGroupBox:
         """Create the box editing the boundaries and the label of the selected annotation
 
         Returns
@@ -586,7 +591,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
 
         return annotation_info_box
 
-    def _generate_IPA_box(self) -> QtWidgets.QGroupBox:
+    def _createIpaBox(self) -> QtWidgets.QGroupBox:
         """Create the IPA palettes: clicking a symbol inserts it in the label of the selected annotation
 
         Returns
@@ -594,7 +599,6 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         QtWidgets.QGroupBox
             The box containing one collapsible palette per IPA category
         """
-
         ipa_box_layout = QtWidgets.QVBoxLayout()
         ipa_box_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
 
@@ -604,7 +608,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
             ("Diacritics", IPADiacritic),
             ("Suprasegmental", IPASuprasegmental),
         ):
-            ipa_box_layout.addWidget(self._generate_IPA_palette(title, ipa_cls))
+            ipa_box_layout.addWidget(self._createIpaPalette(title, ipa_cls))
 
         ipa_box = QtWidgets.QGroupBox("IPA Helpers")
         ipa_box.setLayout(ipa_box_layout)
@@ -612,7 +616,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
 
         return ipa_box
 
-    def _generate_IPA_palette(self, title: str, ipa_cls: type, nb_columns: int = 8) -> CollapsibleBox:
+    def _createIpaPalette(self, title: str, ipa_cls: type, nb_columns: int = 8) -> CollapsibleBox:
         """Generate a collapsible grid of buttons for the IPA characters of a given class
 
         Parameters
@@ -653,7 +657,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         box.setContentLayout(lay)
         return box
 
-    def _load_annotation_file(self) -> None:
+    def _loadAnnotationFile(self) -> None:
         """Ask for an annotation file and load it (errors are shown in a message box)"""
         if not self.confirmDiscardChanges():
             return
@@ -671,7 +675,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         except Exception as ex:
             QtWidgets.QMessageBox.critical(self._file_box, "Load annotation file", f"Cannot load the file:\n{ex}")
 
-    def _save_annotation_file(self) -> bool:
+    def _saveAnnotationFile(self) -> bool:
         """Ask for a file name and save the annotations; the extension (or the selected filter) gives the format
 
         Returns
@@ -739,7 +743,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         finally:
             temporary.unlink(missing_ok=True)
 
-    def update_current_annotation(self, new_annotation: AnnotationItem | None = None) -> None:
+    def updateCurrentAnnotation(self, new_annotation: AnnotationItem | None = None) -> None:
         """Make an annotation the selected one (or clear the selection) and show it in the edition box
 
         This is the only place where the selection changes: the previous item is unselected and the new one
@@ -764,9 +768,9 @@ class ControlLayout(QtWidgets.QVBoxLayout):
 
         # Update infobox base on the information of the new annotation
         if self._current_annotation is not None:
-            self._wStartTime.setText(f"{self._current_annotation._segment.start_time:.4f}")
-            self._wEndTime.setText(f"{self._current_annotation._segment.end_time:.4f}")
-            self._wLabel.setText(self._current_annotation._segment.label)
+            self._wStartTime.setText(f"{self._current_annotation.segment.start_time:.4f}")
+            self._wEndTime.setText(f"{self._current_annotation.segment.end_time:.4f}")
+            self._wLabel.setText(self._current_annotation.segment.label)
             self._info_box.setVisible(True)
             self._ipa_box.setEnabled(True)
         else:
@@ -782,7 +786,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         if self._current_annotation is None:
             return
 
-        segment = self._current_annotation._segment
+        segment = self._current_annotation.segment
         try:
             start_time = float(self._wStartTime.text())
             end_time = float(self._wEndTime.text())
@@ -838,7 +842,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
     def updateTierList(self) -> None:
         """Fill the tier list from the model (hidden tiers are highlighted)"""
         self._list_tiers_widget.clear()
-        for tier_name in self._model.annotations.keys():
+        for tier_name in self._model.annotations:
             item = QListWidgetItemHideable(self._list_tiers_widget)
             item.setText(tier_name)
             if tier_name in self._model.ignored:
@@ -895,9 +899,9 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         for module_handler in self.list_registered_modules:
             module_handler()
         if self._view is not None:
-            self.update_current_annotation(None)  # The selected item is destroyed with its tier
+            self.updateCurrentAnnotation(None)  # The selected item is destroyed with its tier
             self._view.clear()
-            self._view.setModel(self._model, self.update_current_annotation, self.commit, self.onLabelTyped)
+            self._view.setModel(self._model, self.updateCurrentAnnotation, self.commit, self.onLabelTyped)
 
 
 #: The duration of an annotation added from the playhead, in seconds

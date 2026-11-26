@@ -1,10 +1,11 @@
+"""Audio: the player, its controls and the waveform"""
+
 from __future__ import annotations
 
 from typing import Any
 
+from .control import OutputWidget, TransportWidget, ViewWidget, get_controller
 from .player import player as player
-from .control import OutputWidget, TransportWidget, ViewWidget
-from .control import get_controller
 
 __all__ = ["player", "TransportWidget", "OutputWidget", "ViewWidget", "get_controller"]
 

@@ -1,23 +1,18 @@
+"""Waveform view: the waveform item, the time axis, the plot and its dock"""
+
 from __future__ import annotations
 
 from typing import Any
 
-# Python
 import numpy as np
-
-# PyQTGraph
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 from pyqtgraph.dockarea import Dock
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-# SpINY
 from spiny.gui import theme
 from spiny.gui.items import PlayheadLine, SelectablePlotItem
-from .player import player
 
-###############################################################################
-# Classes
-###############################################################################
+from .player import player
 
 
 class WaveformItem(pg.GraphicsObject):
@@ -265,7 +260,13 @@ def format_axis_time(seconds: float, spacing: float) -> str:
 
 
 class TimeAxisItem(pg.AxisItem):
-    """Time axis in seconds, minutes and hours, with ticks on round values of these units (such as every 30 s)"""
+    """Time axis in seconds, minutes and hours, with ticks on round values of these units (such as every 30 s)
+
+    Parameters
+    ----------
+    args, kwargs
+        Passed to pg.AxisItem
+    """
 
     #: The spacings of the major ticks above one second, with the room each label needs
     SPACINGS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400)
@@ -319,7 +320,14 @@ class TimeAxisItem(pg.AxisItem):
 
 
 class WavPlotWidget(pg.PlotWidget):
-    """Waveform plot of the signal loaded in the player, with region selection and a playback cursor
+    """Waveform plot of the signal loaded in the player, with region selection and a playhead
+
+    Parameters
+    ----------
+    parent : QtWidgets.QWidget, optional
+        The parent widget. (default: None)
+    kwargs
+        Passed to spiny.gui.items.SelectablePlotItem
 
     Attributes
     ----------
@@ -328,15 +336,6 @@ class WavPlotWidget(pg.PlotWidget):
     """
 
     def __init__(self, parent: QtWidgets.QWidget | None = None, **kwargs: Any) -> None:
-        """
-        Parameters
-        ----------
-        parent: QWidget
-            the parent widget
-
-        kwargs: kwargs
-            arguments passed to spiny.gui.items.SelectablePlotItem
-        """
         # NOTE: given to the constructor, because PlotWidget binds its setXRange, setLimits, ... to this item
         super().__init__(
             parent=parent,
@@ -374,6 +373,13 @@ class WavPlotWidget(pg.PlotWidget):
 class WavDock(Dock):
     """Dock containing the waveform of the signal loaded in the player
 
+    Parameters
+    ----------
+    name : str
+        The title of the dock
+    size : tuple(int, int)
+        The default size of the dock
+
     Attributes
     ----------
     wav_plot : WavPlotWidget
@@ -381,15 +387,6 @@ class WavDock(Dock):
     """
 
     def __init__(self, name: str, size: tuple[int, int]) -> None:
-        """
-        Parameters
-        ----------
-        name : string
-            The name of the dock
-
-        size : tuple(int, int)
-            The default size of the dock
-        """
         Dock.__init__(self, name=name, size=size)
         self.__plotWav()
 
@@ -397,6 +394,6 @@ class WavDock(Dock):
         self.wav_plot.getAxis("left").setWidth(50)
 
     def __plotWav(self) -> None:
-        """Helper to create the waveform widget"""
-        self.wav_plot = WavPlotWidget(name="%s waveform" % self.name)
+        """Create the waveform plot, in the dock"""
+        self.wav_plot = WavPlotWidget(name=f"{self.name} waveform")
         self.addWidget(self.wav_plot)

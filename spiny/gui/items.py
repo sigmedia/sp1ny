@@ -1,34 +1,32 @@
+"""Graphics items and view boxes shared by the plots: segments, selection, playhead and wheel"""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
 from typing import Any
 
-from pyqtgraph.GraphicsScene.mouseEvents import MouseClickEvent, MouseDragEvent
-
-from typing import Optional
-from spiny.core.segment import Segment
 import pyqtgraph as pg
+from pyqtgraph.GraphicsScene.mouseEvents import MouseClickEvent, MouseDragEvent
 from pyqtgraph.Qt import QtCore, QtGui
+
 from spiny.core import player
+from spiny.core.segment import Segment
 from spiny.gui import theme
 from spiny.gui.shortcuts import wheel_action
 
 
-###############################################################################
-# Classes
-###############################################################################
 class SelectablePlotItem(pg.PlotItem):
-    """PlotItem using a SelectableViewBox instead of a standard pg.ViewBox"""
+    """PlotItem using a SelectableViewBox instead of a standard pg.ViewBox
+
+    Parameters
+    ----------
+    lock_y_axis : bool, optional
+        True if the y axis cannot be zoomed or panned with the mouse. (default: False)
+    kwargs
+        Passed to pg.PlotItem (except viewBox, which is replaced)
+    """
 
     def __init__(self, lock_y_axis: bool = False, **kwargs: Any) -> None:
-        """
-        Parameters
-        ----------
-
-        kwargs : keyword arguments
-            Used to transmit values to pg.plotItem. *The keyword viewBox is ignored*
-
-        """
         vb = SelectableViewBox(lock_y_axis=lock_y_axis)
         kwargs["viewBox"] = vb
         super().__init__(**kwargs)
@@ -100,19 +98,20 @@ class PlayheadLine(pg.InfiniteLine):
 
 
 class SegmentItem(pg.LinearRegionItem):
-    """A segment item which is a specific pg.LinearRegionItem
+    """Region of a plot showing a segment, whose boundaries can be dragged (a pg.LinearRegionItem)
 
-    Attributes
+    A double click zooms on the segment (or back), plays it with Ctrl, and removes it with Shift.
+
+    Parameters
     ----------
-    start : float
-        The start position (in seconds)
-
-    end : float
-        The end position (in seconds)
-
-    movable : bool
-        Indicate if the segment can be moved (start and end are changing)
-
+    segment : Segment
+        The segment shown (it is modified in place when the region is moved)
+    movable : bool, optional
+        True if the boundaries can be dragged. (default: True)
+    related : sequence(SegmentItem), optional
+        Items which take the same bounds as this one when they are set. (default: None)
+    span, swapMode, clipItem, pen, hoverPen, bounds
+        See pg.LinearRegionItem
     """
 
     def __init__(
@@ -127,18 +126,6 @@ class SegmentItem(pg.LinearRegionItem):
         hoverPen: Any = None,
         bounds: Sequence[float] | None = None,
     ) -> None:
-        """
-        Parameters
-        ----------
-
-        movable : bool
-            Indicate if the segment can be moved (start and end are changing).
-            (default: False)
-
-        related : list
-            List of related segments (instances of SegmentItem). (default: None, i.e. no related segment)
-        """
-
         pg.GraphicsObject.__init__(self)
 
         self._segment = segment
@@ -182,7 +169,12 @@ class SegmentItem(pg.LinearRegionItem):
             line.sigPositionChangeFinished.connect(self.lineMoveFinished)
         self.lines[0].sigPositionChanged.connect(self._line0Moved)
         self.lines[1].sigPositionChanged.connect(self._line1Moved)
-        self.sigRegionChangeFinished.connect(self._update_bounds)
+        self.sigRegionChangeFinished.connect(self._updateBounds)
+
+    @property
+    def segment(self) -> Segment:
+        """Segment: The segment shown (modified in place when the item is moved)"""
+        return self._segment
 
     def setRegion(self, bounds: Sequence[float]) -> None:
         """Set the values for the edges of the region. If related items have been specified, they are
@@ -194,7 +186,6 @@ class SegmentItem(pg.LinearRegionItem):
             the new (start, end) values
 
         """
-        # Get segment informations
         if bounds[1] < bounds[0]:
             self._segment.start_time = bounds[1]
             self._segment.end_time = bounds[0]
@@ -214,13 +205,12 @@ class SegmentItem(pg.LinearRegionItem):
         self.setHoverBrush(QtGui.QBrush(theme.color("selection_hover")))
 
     def mouseClickEvent(self, ev: MouseClickEvent) -> None:
-        """The click event handler.
-
+        """Zoom on the segment (or back), play it with Ctrl, or remove it with Shift, on a double click
 
         Parameters
         ----------
-        ev : pg.QMouseEvent
-
+        ev : MouseClickEvent
+            The click event
         """
         super().mouseClickEvent(ev)
 
@@ -245,7 +235,7 @@ class SegmentItem(pg.LinearRegionItem):
             view.setXRange(*self._view_before_zoom, padding=0)
             self._view_before_zoom = None
 
-    def _update_bounds(self, ev: pg.LinearRegionItem) -> None:
+    def _updateBounds(self, ev: pg.LinearRegionItem) -> None:
         """Update the segment from the positions of the lines
 
         Parameters
@@ -288,33 +278,21 @@ class WheelViewBox(pg.ViewBox):
 
 
 class SelectableViewBox(WheelViewBox):
-    """Viewbox with region selection support (for playback and zoom)
+    """View box of the waveform: a click moves the cursor of the player, a drag selects a region
 
-    Attributes
+    With Shift, a drag moves the view instead.
+
+    Parameters
     ----------
-    _select : bool
-        flag to indicate used to avoid conflicts between region selection and other mouse events
-
-    _dragPoint : SegmentItem
-        Handle to save the highlighted region
+    lock_y_axis : bool, optional
+        True if the y axis cannot be zoomed or panned with the mouse. (default: False)
+    args, kwargs
+        Passed to pg.ViewBox
     """
 
     def __init__(self, lock_y_axis: bool = False, *args: Any, **kwargs: Any) -> None:
-        """
-        Parameters
-        ----------
-        lock_y_axis : bool, optional
-            If True, the y axis cannot be zoomed or panned with the mouse. (default: False)
-
-        args : list
-            remaining positional arguments, passed to pg.ViewBox
-
-        kwargs : keyword arguments
-            remaining keyword arguments, passed to pg.ViewBox
-        """
-
         super().__init__(*args, **kwargs)
-        self._dragPoint: Optional[SegmentItem] = None
+        self._dragPoint: SegmentItem | None = None
         self._select = False
 
         self.setMouseEnabled(x=True, y=not lock_y_axis)
@@ -335,66 +313,33 @@ class SelectableViewBox(WheelViewBox):
             super().mouseClickEvent(ev)
 
     def mouseDragEvent(self, ev: MouseDragEvent) -> None:
-        """The item dragging event handler.
-
-        It adds the creation of an highlighted region if shift is activated.
+        """Select the region between the press and the mouse; with Shift, move the view instead
 
         Parameters
         ----------
-        ev : pg.MouseDragEvent
-
+        ev : MouseDragEvent
+            The drag event
         """
-        # Check which key is pressde
-        modifier_pressed = ev.modifiers()
+        if not self._select and ev.modifiers() == QtCore.Qt.KeyboardModifier.ShiftModifier:
+            super().mouseDragEvent(ev)
+            return
 
-        # Ignore any event while selecting the region
-        if not self._select:
-            if modifier_pressed == QtCore.Qt.KeyboardModifier.ShiftModifier:
-                super().mouseDragEvent(ev)
-                return
-
-        # Start to define the region
+        start = self.mapToView(ev.buttonDownPos()).x()
+        end = self.mapToView(ev.pos()).x()
         if ev.isStart():
-            # Compute start position
-            start_pos = ev.buttonDownPos()
-            start = self.mapToView(start_pos).x()
-
-            # Compute end position
-            end_pos = ev.pos()
-            end = self.mapToView(end_pos).x()
-
-            # Check
-            if self._dragPoint is not None:
-                self._dragPoint.setRegion((start, end))
-            else:
-                segment: Segment = Segment(start, end)
-                self._dragPoint = SegmentItem(segment)
+            if self._dragPoint is None:
+                self._dragPoint = SegmentItem(Segment(start, end))
                 self.parentWidget().addItem(self._dragPoint)
-
+            else:
+                self._dragPoint.setRegion((start, end))
             self._select = True
-
-        # Finish
         elif ev.isFinish():
             self._select = False
-
-        # Definition of the region in progress
         elif self._dragPoint is not None:
-            # Compute start position
-            start_pos = ev.buttonDownPos()
-            start = self.mapToView(start_pos).x()
-
-            # Compute end position
-            end_pos = ev.pos()
-            end = self.mapToView(end_pos).x()
-
-            # Update region
             self._dragPoint.setRegion((start, end))
-
         else:
             ev.ignore()
             return
-
-        # Indicate that the event has been accepted and everything has been done
         ev.accept()
 
     def scaleBy(
@@ -408,7 +353,6 @@ class SelectableViewBox(WheelViewBox):
         axis to be left unaffected (note that using a scale factor of 1.0 may
         cause slight changes due to floating-point error).
         """
-
         if s is not None:
             x, y = s[0], s[1]
 
@@ -425,10 +369,7 @@ class SelectableViewBox(WheelViewBox):
             scale[0] = scale[1]
 
         vr = self.targetRect()
-        if center is None:
-            center = pg.Point(vr.center())
-        else:
-            center = pg.Point(center)
+        center = pg.Point(vr.center()) if center is None else pg.Point(center)
 
         tl = center + (vr.topLeft() - center) * scale
         br = center + (vr.bottomRight() - center) * scale

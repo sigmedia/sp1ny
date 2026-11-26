@@ -1,3 +1,5 @@
+"""Reading and writing annotation files: the serialiser interface"""
+
 from __future__ import annotations
 
 import logging

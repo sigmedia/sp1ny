@@ -50,6 +50,17 @@ computed or kept at full precision*: the screen has far fewer columns than a rec
 |-------------------------------------------------+-----------------------------------------------------------------------|
 | [[file:interface/interface.org][Interface]]          | time axis, wheel, layout, theme, shortcuts and configuration, fields  |
 
+* Code conventions
+
+- *Names*: classes in CamelCase; methods in camelCase, as in Qt, with =on…= for the slots; functions, properties,
+  attributes and variables in snake_case; constants in UPPER_CASE. A leading underscore marks what other objects
+  must not use: what they read is public, as a property if it must not be changed.
+- *Types*: every function is typed (mypy checks it, untyped definitions are refused).
+- *Documentation*: every module, class and function has a docstring in the numpy style. The parameters of a class are
+  documented in the class docstring, not in =__init__=. Comments only give the reasons the code cannot show.
+- *Plugins*: a visualisation plugin is an extractor (the analysis, with its parameters in a frozen dataclass), a widget
+  (a =DataWidget=, drawn with =setMatrix=) and a =DataController= linking them, registered by its package.
+
 * Reproducing
 
 =assets/make_diagrams.py= generates the figures. =scripts/gen_data.py= generates long recordings with dense annotations,

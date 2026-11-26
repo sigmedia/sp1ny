@@ -1,3 +1,5 @@
+"""JSON annotation files: the tiers, the hidden ones and a format version"""
+
 from __future__ import annotations
 
 import dataclasses
@@ -5,8 +7,7 @@ import json
 import pathlib
 from typing import Any
 
-# Import abstract class
-from ..model import AnnotationSet, Annotation
+from ..model import Annotation, AnnotationSet
 from . import AnnotationSerialiser
 
 
@@ -87,7 +88,7 @@ class JSONSerialiser(AnnotationSerialiser):
                         float(cur_json_an["start_time"]), float(cur_json_an["end_time"]), str(cur_json_an["label"])
                     )
                 except (KeyError, TypeError, ValueError) as ex:
-                    raise ValueError(f'"{input_file}": invalid annotation #{i} in tier "{tier_name}" ({ex!r})')
+                    raise ValueError(f'"{input_file}": invalid annotation #{i} in tier "{tier_name}" ({ex!r})') from ex
                 annotations.append(cur_annotation)
             tiers[tier_name] = annotations
 

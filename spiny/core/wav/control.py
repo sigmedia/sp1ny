@@ -1,13 +1,11 @@
-# Python
+"""Audio controls: the transport, output and view toolbars, and the audio tab"""
+
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
-# Python SoundDevice
 import sounddevice as sd
-
-# SpINY
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets, isQObjectAlive
 
 from spiny.gui import theme
@@ -48,11 +46,10 @@ def output_devices() -> tuple[dict[str, int], str | None]:
     devices = dict()
     default_index = sd.default.device[1]
     default_device = None
-    for index, device in enumerate(sd.query_devices()):
+    for position, device in enumerate(sd.query_devices()):
         if device["max_output_channels"] <= 0:  # NOTE: only consider output devices!
             continue
-        if "index" in device:
-            index = int(device["index"])
+        index = int(device.get("index", position))
 
         devices[device["name"]] = index
         if index == default_index:
@@ -207,18 +204,18 @@ class OutputWidget(QtWidgets.QWidget):
         if not self._devices:
             self._boxDevices.addItem("No output device")
             self._boxDevices.setEnabled(False)
-        self._boxDevices.currentTextChanged.connect(self.device_changed)
+        self._boxDevices.currentTextChanged.connect(self.onDeviceChanged)
 
         # Define volume slider
         self._bMute = ToolBarButton("volume", "Mute", "mute")
         self._bMute.setCheckable(True)
         self._bMute.setChecked(player.muted)
-        self._bMute.toggled.connect(self.mute_changed)
+        self._bMute.toggled.connect(self.onMuteChanged)
         self._sVolume = LabelledSlider(0, 100, round(player.volume * 100), lambda v: f"{v}%", compact=True)
         self._sVolume.setFixedWidth(180)
         self._sVolume.setToolTip("Volume")
-        self._sVolume.valueChanged.connect(self.volume_changed)
-        self.volume_changed()
+        self._sVolume.valueChanged.connect(self.onVolumeChanged)
+        self.onVolumeChanged()
 
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(6, 2, 6, 2)
@@ -228,7 +225,7 @@ class OutputWidget(QtWidgets.QWidget):
         layout.addWidget(self._bMute)
         layout.addWidget(self._sVolume)
 
-    def mute_changed(self, muted: bool) -> None:
+    def onMuteChanged(self, muted: bool) -> None:
         """Mute or unmute the player
 
         Parameters
@@ -239,7 +236,7 @@ class OutputWidget(QtWidgets.QWidget):
         player.muted = muted
         self._bMute.setIconName("mute" if muted else "volume")
 
-    def device_changed(self, name: str) -> None:
+    def onDeviceChanged(self, name: str) -> None:
         """Use the selected output device; a device which cannot play the signal is refused and the previous one kept
 
         Parameters
@@ -276,7 +273,7 @@ class OutputWidget(QtWidgets.QWidget):
                 return name
         return ""
 
-    def volume_changed(self) -> None:
+    def onVolumeChanged(self) -> None:
         """Apply the volume of the slider to the player"""
         player.volume = self._sVolume.value() / 100
 
@@ -379,7 +376,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         scroll.setWidgetResizable(True)
 
         # Generate the necessary widgets
-        self._file_box = self._generate_file_box()
+        self._file_box = self._createFileBox()
         self._eq_widget = ParametricEqWidget()
 
         # Add the widgets
@@ -396,7 +393,7 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         self.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
         self.addWidget(scroll)
 
-    def _generate_file_box(self) -> QtWidgets.QGroupBox:
+    def _createFileBox(self) -> QtWidgets.QGroupBox:
         """Create the box showing the current audio file, with the load and save buttons
 
         Returns

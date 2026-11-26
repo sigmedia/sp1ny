@@ -1,6 +1,9 @@
+"""Controller of the raw data plugin"""
+
 from __future__ import annotations
 
 from spiny.core import DataController
+
 from .extractor import RawDataExtractor
 from .visualisation import RawDataPlotWidget
 

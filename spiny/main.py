@@ -1,69 +1,37 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-AUTHOR
+"""Command line entry point: parses the options, loads the inputs and starts the GUI"""
 
-    Sébastien Le Maguer <lemagues@tcd.ie>
-
-DESCRIPTION
-
-    Command line entry point of Sp1NY: parses the options, loads the inputs and starts the GUI.
-
-LICENSE
-    MIT License, see the LICENSE file at the root of the repository
-    Created: 17 January 2023
-"""
-
-# System/default
+import argparse
+import logging
 import os
+from logging.config import dictConfig
 from typing import Any
 
-# Arguments
-import argparse
-
-# Messaging/logging
-import logging
-from logging.config import dictConfig
-
-# PyQtGraph
 from pyqtgraph.Qt import QtWidgets
 
-# SpINY
 from spiny.annotations import load_annotations
 from spiny.config import load_config
+from spiny.core import player
 from spiny.gui.theme import apply_theme
 from spiny.ui import build_gui
-from spiny.core import player
 
-###############################################################################
-# global constants
-###############################################################################
 LEVEL = [logging.WARNING, logging.INFO, logging.DEBUG]
 
 
-###############################################################################
-# Functions
-###############################################################################
 def configure_logger(args: argparse.Namespace) -> logging.Logger:
-    """Setup the global logging configurations and instanciate a specific logger for the current script
+    """Configure the logging of the application (console, and a file if asked) and give the logger of this module
 
     Parameters
     ----------
-    args : dict
+    args : argparse.Namespace
         The arguments given to the script
 
     Returns
-    --------
-    the logger: logger.Logger
+    -------
+    logging.Logger
+        The logger of this module
     """
-    # create logger and formatter
-    logger = logging.getLogger()
-
-    # Verbose level => logging level
-    log_level = args.verbosity
-    if args.verbosity >= len(LEVEL):
-        log_level = len(LEVEL) - 1
-        # logging.warning("verbosity level is too high, I'm gonna assume you're taking the highest (%d)" % log_level)
+    # Verbose level => logging level (the highest one beyond it)
+    log_level = min(args.verbosity, len(LEVEL) - 1)
 
     # Define the default logger configuration
     logging_config: dict[str, Any] = dict(
@@ -100,16 +68,16 @@ def configure_logger(args: argparse.Namespace) -> logging.Logger:
     dictConfig(logging_config)
 
     # Retrieve and return the logger dedicated to the script
-    logger = logging.getLogger(__name__)
-    return logger
+    return logging.getLogger(__name__)
 
 
 def define_argument_parser() -> argparse.ArgumentParser:
     """Defines the argument parser
 
     Returns
-    --------
-    The argument parser: argparse.ArgumentParser
+    -------
+    argparse.ArgumentParser
+        The argument parser
     """
     parser = argparse.ArgumentParser(description="Sp1NY - Speech vIsualisation and aNnotation in pYthon")
 
@@ -233,8 +201,5 @@ def main() -> None:
     build_gui(app)
 
 
-###############################################################################
-#  Envelopping
-###############################################################################
 if __name__ == "__main__":
     main()

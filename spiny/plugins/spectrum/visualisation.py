@@ -1,9 +1,12 @@
+"""Plot of the spectrogram plugin"""
+
 from __future__ import annotations
 
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from spiny.core import player
 from spiny.gui.widgets import DataWidget
+
 from .extractor import DEFAULT_DB_RANGE, SpectrumExtractor, db_to_code
 
 
