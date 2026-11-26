@@ -1375,15 +1375,15 @@ def test_lock_marks_the_tiers_and_toggles(two_locked_tiers):
 @pytest.mark.core
 def test_moving_a_boundary_moves_the_aligned_ones_of_the_locked_tiers(two_locked_tiers):
     controller = two_locked_tiers
-    rendered(controller, "a", 0).lines[1].setValue(0.6)  # the same as dragging it with the mouse
+    rendered(controller, "a", 0).lines[1].setValue(0.4)  # the same as dragging it with the mouse
     # In the other locked tier, both annotations which share the boundary follow
-    assert bounds(controller, "b") == [(0.2, 0.6), (0.6, 0.9)]
-    assert rendered(controller, "b", 0).lines[1].value() == pytest.approx(0.6)
-    assert rendered(controller, "b", 1).lines[0].value() == pytest.approx(0.6)
+    assert bounds(controller, "b") == [(0.2, 0.4), (0.4, 0.9)]
+    assert rendered(controller, "b", 0).lines[1].value() == pytest.approx(0.4)
+    assert rendered(controller, "b", 1).lines[0].value() == pytest.approx(0.4)
     # A tier which is not locked does not change
     assert bounds(controller, "c") == [(0.2, 0.5), (0.5, 0.9)]
-    # In the tier itself, the next annotation shares the boundary: it follows too
-    assert bounds(controller, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    # In the tier itself, only the item which has been moved changes: a gap opens
+    assert bounds(controller, "a") == [(0.2, 0.4), (0.5, 0.9)]
 
 
 def test_dragging_a_whole_annotation_with_the_mouse_moves_both_boundaries(window, two_locked_tiers):
@@ -1400,7 +1400,7 @@ def test_dragging_a_whole_annotation_with_the_mouse_moves_both_boundaries(window
 
     viewport = plot.viewport()
     left = QtCore.Qt.MouseButton.LeftButton
-    start, end = position(0.35), position(0.4)
+    start, end = position(0.35), position(0.3)  # NOTE: to the left, where there is room
     QtTest.QTest.mousePress(viewport, left, pos=start)
     for fraction in (0.25, 0.5, 0.75, 1.0):
         point = QtCore.QPointF(start + (end - start) * fraction)
@@ -1420,7 +1420,7 @@ def test_dragging_a_whole_annotation_with_the_mouse_moves_both_boundaries(window
         controller.model.annotations["a"][0].start_time,
         controller.model.annotations["a"][0].end_time,
     )
-    assert moved_start == pytest.approx(0.25, abs=0.01) and moved_end == pytest.approx(0.55, abs=0.01)
+    assert moved_start == pytest.approx(0.15, abs=0.01) and moved_end == pytest.approx(0.45, abs=0.01)
     assert bounds(controller, "b")[0] == pytest.approx((round(moved_start, 4), round(moved_end, 4)))
 
 
@@ -1435,16 +1435,16 @@ def test_several_steps_of_a_drag_stay_aligned(two_locked_tiers):
 def test_editing_the_times_moves_the_aligned_boundaries(two_locked_tiers):
     controller = two_locked_tiers
     controller.update_current_annotation(rendered(controller, "a", 0))
-    controller._wEndTime.setText("0.7")
+    controller._wEndTime.setText("0.45")
     controller.onTimeEdited()
-    assert bounds(controller, "b")[0] == (0.2, 0.7)
+    assert bounds(controller, "b")[0] == (0.2, 0.45)
 
 
 def test_a_boundary_which_is_not_aligned_does_not_move(two_locked_tiers):
     controller = two_locked_tiers
     controller.model.annotations["b"][0].end_time = 0.55
     rendered(controller, "b", 0).setBounds(0.2, 0.55)
-    rendered(controller, "a", 0).lines[1].setValue(0.6)
+    rendered(controller, "a", 0).lines[1].setValue(0.45)
     assert bounds(controller, "b")[0] == (0.2, 0.55)
 
 
@@ -1475,7 +1475,7 @@ def test_locked_moves_count_as_unsaved_changes(two_locked_tiers, window, monkeyp
         lambda *a, **k: asked.append(a) or QtWidgets.QMessageBox.StandardButton.Cancel,
     )
     controller._saved_contents = controller._contents()
-    rendered(controller, "a", 0).lines[1].setValue(0.6)
+    rendered(controller, "a", 0).lines[1].setValue(0.4)
     assert not controller.confirmDiscardChanges() and asked
 
 
@@ -1666,11 +1666,11 @@ def test_a_drag_is_one_step_and_includes_the_locked_tiers(window, history):
     before = len(history._undo_stack)
 
     item = rendered(history, "a", 0)
-    for position in (0.52, 0.55, 0.6):
+    for position in (0.48, 0.45, 0.4):
         item.lines[1].setValue(position)  # several mouse events
     item.lineMoveFinished()
     assert len(history._undo_stack) == before + 1
-    assert history.model.annotations["b"][0].end_time == pytest.approx(0.6)
+    assert history.model.annotations["b"][0].end_time == pytest.approx(0.4)
 
     history.undo()
     assert bounds(history, "a") == [(0.2, 0.5), (0.5, 0.9)] and bounds(history, "b") == [(0.2, 0.5), (0.5, 0.9)]
@@ -2037,26 +2037,21 @@ def drag_whole(item, start, end):
     item.sigRegionChangeFinished.emit(item)
 
 
-def test_a_shared_boundary_moves_both_annotations_of_the_tier(history):
+def test_a_boundary_stops_at_the_next_annotation_and_can_leave_a_gap(history):
     rendered(history, "a", 0).lines[1].setValue(0.6)
-    assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    assert bounds(history, "a") == [(0.2, 0.5), (0.5, 0.9)]
+    rendered(history, "a", 0).lines[1].setValue(0.4)
+    assert bounds(history, "a") == [(0.2, 0.4), (0.5, 0.9)]  # the next annotation does not follow
     assert bounds(history, "b") == [(0.2, 0.5), (0.5, 0.9)]  # not locked
 
 
-def test_a_shared_boundary_stops_before_the_neighbour_disappears(history):
-    from spiny.annotations.visualisation import MIN_DURATION
-
-    rendered(history, "a", 0).lines[1].setValue(1.5)
-    assert bounds(history, "a") == [(0.2, round(0.9 - MIN_DURATION, 4)), (round(0.9 - MIN_DURATION, 4), 0.9)]
-    assert_no_overlap(history)
-
-
-def test_a_boundary_stops_at_the_next_annotation(history):
+def test_a_boundary_stops_at_the_previous_annotation(history):
     with_gap(history)
     rendered(history, "a", 0).lines[1].setValue(0.8)
     assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    rendered(history, "a", 0).lines[1].setValue(0.55)
     rendered(history, "a", 1).lines[0].setValue(0.1)
-    assert bounds(history, "a") == [(0.2, 0.202), (0.202, 0.9)]  # now shared: both follow, each keeps a duration
+    assert bounds(history, "a") == [(0.2, 0.55), (0.55, 0.9)]
     assert_no_overlap(history)
 
 
@@ -2073,15 +2068,16 @@ def test_typed_times_cannot_cover_another_annotation(history):
     history._wEndTime.setText("0.95")
     history.onTimeEdited()
     assert bounds(history, "a") == [(0.2, 0.5), (0.5, 0.9)] and history._wEndTime.text() == "0.5000"
-    history._wEndTime.setText("0.6")
+    history._wEndTime.setText("0.45")
     history.onTimeEdited()
-    assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    assert bounds(history, "a") == [(0.2, 0.45), (0.5, 0.9)]
 
 
 def test_a_locked_tier_does_not_follow_into_an_overlap(two_locked_tiers):
     controller = two_locked_tiers
-    with_gap(controller, "b")
-    rendered(controller, "a", 0).lines[1].setValue(0.7)
-    assert bounds(controller, "a") == [(0.2, 0.7), (0.7, 0.9)]
-    assert bounds(controller, "b") == [(0.2, 0.5), (0.6, 0.9)]
+    with_gap(controller, "a")
+    rendered(controller, "b", 1).setBounds(0.55, 0.9)
+    rendered(controller, "a", 0).lines[1].setValue(0.58)
+    assert bounds(controller, "a") == [(0.2, 0.58), (0.6, 0.9)]
+    assert bounds(controller, "b") == [(0.2, 0.5), (0.55, 0.9)]
     assert_no_overlap(controller)

@@ -91,9 +91,9 @@ def test_valid_time_edition(controller, tier):
     item = tier.annotation_items[0]
     item.requestSelection()
     controller._wStartTime.setText("0.01")
-    controller._wEndTime.setText("0.2")
+    controller._wEndTime.setText("0.15")  # NOTE: the next annotation starts at 0.195
     controller.onTimeEdited()
-    assert (item._segment.start_time, item._segment.end_time) == (0.01, 0.2)
+    assert (item._segment.start_time, item._segment.end_time) == (0.01, 0.15)
 
 
 @pytest.fixture

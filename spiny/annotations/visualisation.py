@@ -20,10 +20,6 @@ from spiny.core import player
 #: Two boundaries closer than this, in seconds, are aligned
 ALIGNMENT_TOLERANCE = 0.001
 
-#: The shortest duration, in seconds, an annotation keeps when a shared boundary is moved: shorter, its two boundaries
-#: would be aligned with the same time
-MIN_DURATION = 2 * ALIGNMENT_TOLERANCE
-
 
 class AnnotationDock(Dock):
     """Dock containing annotation informations
@@ -299,7 +295,7 @@ class TierPlot(pg.PlotWidget):
         AnnotationItem
             The item, already in the plot
         """
-        item = AnnotationItem(annotation, True, self._handle_segment, self._followMoves, self.limits)
+        item = AnnotationItem(annotation, True, self._handle_segment, self._handle_moves, self.limits)
         item.sigRegionChangeFinished.connect(self._notifyChanged)
         self.addItem(item)
         return item
@@ -315,23 +311,8 @@ class TierPlot(pg.PlotWidget):
         if self._handle_changed is not None:
             self._handle_changed()
 
-    def _followMoves(self, moves: list[tuple[float, float]]) -> None:
-        """Move the boundaries of this tier shared with the moved ones, then report the moves (to the locked tiers)
-
-        Parameters
-        ----------
-        moves : list(tuple(float, float))
-            The (old, new) times of the boundaries which have been moved
-        """
-        self.moveBoundaries(moves)
-        if self._handle_moves is not None:
-            self._handle_moves(moves)
-
     def limits(self, annotation: Annotation) -> tuple[float, float]:
         """Give where the boundaries of an annotation can go without overlapping the other annotations of the tier
-
-        A neighbour sharing a boundary follows it (see moveBoundaries): it only has to keep a duration. The others
-        are walls.
 
         Parameters
         ----------
@@ -341,26 +322,13 @@ class TierPlot(pg.PlotWidget):
         Returns
         -------
         tuple(float, float)
-            The earliest start time and the latest end time
+            The end of the previous annotation and the start of the next one
         """
         others = [other for other in self._model.annotations[self._tier_name] if other is not annotation]
-        previous = max(
-            (other for other in others if other.start_time < annotation.start_time),
-            key=lambda other: other.start_time,
-            default=None,
+        low = max((other.end_time for other in others if other.start_time < annotation.start_time), default=0.0)
+        high = min(
+            (other.start_time for other in others if other.start_time >= annotation.start_time), default=math.inf
         )
-        following = min(
-            (other for other in others if other.start_time >= annotation.start_time),
-            key=lambda other: other.start_time,
-            default=None,
-        )
-        low, high = 0.0, math.inf
-        if previous is not None:
-            shared = abs(previous.end_time - annotation.start_time) <= ALIGNMENT_TOLERANCE
-            low = previous.start_time + MIN_DURATION if shared else previous.end_time
-        if following is not None:
-            shared = abs(following.start_time - annotation.end_time) <= ALIGNMENT_TOLERANCE
-            high = following.end_time - MIN_DURATION if shared else following.start_time
         return low, high
 
     def gap(self, time: float) -> tuple[float, float] | None:

@@ -41,8 +41,8 @@ where the cursor is. The edition is one step of the history, and ends if the ann
 Every way of setting the times of an annotation keeps it apart from the others of its tier:
 
 - two clicks: the second time is brought back into the empty part around the first one;
-- a drag: a boundary stops at the next annotation. A boundary shared with the next annotation (less than 1 ms apart)
-  moves both, each keeping at least 2 ms. A whole annotation keeps its duration and stops at its neighbours;
+- a drag: a boundary stops at the neighbouring annotation, which does not follow: shortening an annotation leaves a gap.
+  A whole annotation keeps its duration and stops at its neighbours;
 - typed times: they are refused if they would cover another annotation;
 - locked tiers: a boundary which would overlap in another tier does not follow there.
 
