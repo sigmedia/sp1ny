@@ -290,6 +290,15 @@ def test_shift_clicks_create_an_annotation_without_moving_the_player(empty_tier,
     assert player.position == pytest.approx(0.1)
 
 
+def test_two_clicks_around_an_annotation_stop_at_it(empty_tier):
+    empty_tier.addAnnotation(0.4, 0.5)
+    empty_tier._handle_segment(None)
+    click(empty_tier, 0.2)
+    separate_clicks()
+    click(empty_tier, 0.7)
+    assert times(empty_tier) == [(0.2, 0.4), (0.4, 0.5)]
+
+
 def test_view_change_between_two_clicks_keeps_the_first_time(empty_tier):
     click(empty_tier, 0.3)
     empty_tier.setXRange(0.5, 1.5, padding=0)

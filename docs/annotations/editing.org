@@ -36,6 +36,18 @@ rest of the annotation still gets the clicks. Until Enter, it has the keyboard: 
 typed as text. The field and the one of the control panel follow each other, cursor included, so that an IPA symbol goes
 where the cursor is. The edition is one step of the history, and ends if the annotation is unselected or leaves the view.
 
+* No overlap within a tier
+
+Every way of setting the times of an annotation keeps it apart from the others of its tier:
+
+- two clicks: the second time is brought back into the empty part around the first one;
+- a drag: a boundary stops at the next annotation. A boundary shared with the next annotation (less than 1 ms apart)
+  moves both, each keeping at least 2 ms. A whole annotation keeps its duration and stops at its neighbours;
+- typed times: they are refused if they would cover another annotation;
+- locked tiers: a boundary which would overlap in another tier does not follow there.
+
+The toolbar refuses an annotation where there is no room. Files are loaded as they are, overlaps included.
+
 * Locked tiers
 
 [[file:../assets/locked_tiers.svg]]

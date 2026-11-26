@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import math
 from functools import partial
 from typing import Any
 
@@ -18,6 +19,10 @@ from spiny.core import player
 
 #: Two boundaries closer than this, in seconds, are aligned
 ALIGNMENT_TOLERANCE = 0.001
+
+#: The shortest duration, in seconds, an annotation keeps when a shared boundary is moved: shorter, its two boundaries
+#: would be aligned with the same time
+MIN_DURATION = 2 * ALIGNMENT_TOLERANCE
 
 
 class AnnotationDock(Dock):
@@ -294,7 +299,7 @@ class TierPlot(pg.PlotWidget):
         AnnotationItem
             The item, already in the plot
         """
-        item = AnnotationItem(annotation, True, self._handle_segment, self._handle_moves)
+        item = AnnotationItem(annotation, True, self._handle_segment, self._followMoves, self.limits)
         item.sigRegionChangeFinished.connect(self._notifyChanged)
         self.addItem(item)
         return item
@@ -310,10 +315,76 @@ class TierPlot(pg.PlotWidget):
         if self._handle_changed is not None:
             self._handle_changed()
 
+    def _followMoves(self, moves: list[tuple[float, float]]) -> None:
+        """Move the boundaries of this tier shared with the moved ones, then report the moves (to the locked tiers)
+
+        Parameters
+        ----------
+        moves : list(tuple(float, float))
+            The (old, new) times of the boundaries which have been moved
+        """
+        self.moveBoundaries(moves)
+        if self._handle_moves is not None:
+            self._handle_moves(moves)
+
+    def limits(self, annotation: Annotation) -> tuple[float, float]:
+        """Give where the boundaries of an annotation can go without overlapping the other annotations of the tier
+
+        A neighbour sharing a boundary follows it (see moveBoundaries): it only has to keep a duration. The others
+        are walls.
+
+        Parameters
+        ----------
+        annotation : Annotation
+            The annotation
+
+        Returns
+        -------
+        tuple(float, float)
+            The earliest start time and the latest end time
+        """
+        others = [other for other in self._model.annotations[self._tier_name] if other is not annotation]
+        previous = max(
+            (other for other in others if other.start_time < annotation.start_time),
+            key=lambda other: other.start_time,
+            default=None,
+        )
+        following = min(
+            (other for other in others if other.start_time >= annotation.start_time),
+            key=lambda other: other.start_time,
+            default=None,
+        )
+        low, high = 0.0, math.inf
+        if previous is not None:
+            shared = abs(previous.end_time - annotation.start_time) <= ALIGNMENT_TOLERANCE
+            low = previous.start_time + MIN_DURATION if shared else previous.end_time
+        if following is not None:
+            shared = abs(following.start_time - annotation.end_time) <= ALIGNMENT_TOLERANCE
+            high = following.end_time - MIN_DURATION if shared else following.start_time
+        return low, high
+
+    def gap(self, time: float) -> tuple[float, float] | None:
+        """Give the empty part of the tier around a time
+
+        Parameters
+        ----------
+        time : float
+            The time, in seconds
+
+        Returns
+        -------
+        tuple(float, float) or None
+            The start and the end of the empty part, None if an annotation is there
+        """
+        tier = self._model.annotations[self._tier_name]
+        start = max((a.end_time for a in tier if a.start_time < time), default=0.0)
+        end = min((a.start_time for a in tier if a.end_time > time), default=math.inf)
+        return (start, end) if start <= time <= end else None
+
     def moveBoundaries(self, moves: list[tuple[float, float]]) -> None:
         """Move the boundaries of this tier which are aligned with moved ones
 
-        A change which would leave an annotation with no duration is not applied to it.
+        A change which would leave an annotation with no duration, or overlapping another one, is not applied to it.
 
         Parameters
         ----------
@@ -324,10 +395,29 @@ class TierPlot(pg.PlotWidget):
         def moved(time: float) -> float:
             return next((new for old, new in moves if abs(time - old) <= ALIGNMENT_TOLERANCE), time)
 
-        for annotation in self._model.annotations[self._tier_name]:
-            start_time, end_time = moved(annotation.start_time), moved(annotation.end_time)
-            changed = (start_time, end_time) != (annotation.start_time, annotation.end_time)
-            if changed and start_time < end_time:
+        tier = self._model.annotations[self._tier_name]
+        new_bounds = {id(a): (moved(a.start_time), moved(a.end_time)) for a in tier}
+        changed = {
+            id(a)
+            for a in tier
+            if new_bounds[id(a)] != (a.start_time, a.end_time) and new_bounds[id(a)][0] < new_bounds[id(a)][1]
+        }
+
+        def bounds(annotation: Annotation) -> tuple[float, float]:
+            key = id(annotation)
+            return new_bounds[key] if key in changed else (annotation.start_time, annotation.end_time)
+
+        # The changes which would make two annotations overlap are dropped, until none would
+        while True:
+            ordered = sorted(tier, key=lambda a: bounds(a)[0])
+            clashes = {id(a) for x, y in zip(ordered, ordered[1:]) if bounds(x)[1] > bounds(y)[0] for a in (x, y)}
+            if not clashes & changed:
+                break
+            changed -= clashes
+
+        for annotation in tier:
+            if id(annotation) in changed:
+                start_time, end_time = new_bounds[id(annotation)]
                 item = self._items.get(id(annotation))
                 if item is not None:
                     item.setBounds(start_time, end_time)
@@ -480,7 +570,7 @@ class TierPlot(pg.PlotWidget):
         """Move the playhead to a left click in an empty area of the tier; two of them create an annotation
 
         With the Shift key, the playhead (and so a playback) is left alone. A double-click or a click on an
-        annotation cancels the first click.
+        annotation cancels the first click. The new annotation stops at the annotations around the first click.
 
         Parameters
         ----------
@@ -505,9 +595,11 @@ class TierPlot(pg.PlotWidget):
             self._start_time = time
             return
 
-        start_time, end_time = sorted((self._start_time, time))
+        # NOTE: the new annotation stops at the annotations around the first click, it never covers them
+        gap = self.gap(self._start_time)
+        start_time, end_time = sorted((self._start_time, time if gap is None else min(max(time, gap[0]), gap[1])))
         self._start_time = None
-        if start_time == end_time:
+        if gap is None or start_time == end_time:
             return
         self.addAnnotation(start_time, end_time)
 
@@ -532,6 +624,7 @@ class AnnotationItem(SegmentItem):
         showLabel: bool = True,
         handle_edit: Callable[[AnnotationItem | None], None] | None = None,
         handle_moves: Callable[[list[tuple[float, float]]], None] | None = None,
+        limits: Callable[[Annotation], tuple[float, float]] | None = None,
     ) -> None:
         """
         Parameters
@@ -548,8 +641,13 @@ class AnnotationItem(SegmentItem):
 
         handle_moves : callable, optional
             Function called with the (old, new) times of the boundaries which have been moved. (default: None)
+
+        limits : callable, optional
+            Function giving the earliest start and the latest end of an annotation, so that it does not overlap the
+            others of its tier. (default: None, i.e. no limit)
         """
         super().__init__(annotation, movable=True)
+        self._limits = limits
 
         self._selected = False
         self._previous_annotation_item = None
@@ -599,9 +697,36 @@ class AnnotationItem(SegmentItem):
             The arguments of the signal (unused)
         """
         old_start, old_end = self._segment.start_time, self._segment.end_time
+        self._keepWithinLimits()
         self._segment.start_time, self._segment.end_time = self.lines[0].getXPos(), self.lines[1].getXPos()
         self.reportMoves(old_start, old_end)
         self._placeEditor()
+
+    def limits(self) -> tuple[float, float]:
+        """Give where the boundaries of the annotation can go without overlapping another annotation of its tier
+
+        Returns
+        -------
+        tuple(float, float)
+            The earliest start time and the latest end time
+        """
+        return (0.0, math.inf) if self._limits is None else self._limits(self._segment)
+
+    def _keepWithinLimits(self) -> None:
+        """Put back within the limits the lines moved by the mouse: a whole annotation keeps its duration"""
+        low, high = self.limits()
+        positions = [line.getXPos() for line in self.lines]
+        if low <= min(positions) and max(positions) <= high:
+            return
+        if positions[0] != self._segment.start_time and positions[1] != self._segment.end_time:
+            shift = low - min(positions) if min(positions) < low else high - max(positions)
+            positions = [position + shift for position in positions]
+        else:
+            positions = [min(max(position, low), high) for position in positions]
+        self.blockLineSignal = True
+        for line, position in zip(self.lines, positions):
+            line.setPos(position)
+        self.blockLineSignal = False
 
     def reportMoves(self, old_start: float, old_end: float) -> None:
         """Tell which boundaries have moved

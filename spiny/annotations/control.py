@@ -789,7 +789,8 @@ class ControlLayout(QtWidgets.QVBoxLayout):
         except ValueError:
             start_time, end_time = -1.0, -1.0
 
-        if 0 <= start_time < end_time:
+        low, high = self._current_annotation.limits()
+        if 0 <= start_time < end_time and low <= start_time and end_time <= high:  # NOTE: no overlap
             old_start, old_end = segment.start_time, segment.end_time
             self._current_annotation.setBounds(start_time, end_time)
             self._current_annotation.reportMoves(old_start, old_end)

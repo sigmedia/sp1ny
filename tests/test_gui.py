@@ -1382,8 +1382,8 @@ def test_moving_a_boundary_moves_the_aligned_ones_of_the_locked_tiers(two_locked
     assert rendered(controller, "b", 1).lines[0].value() == pytest.approx(0.6)
     # A tier which is not locked does not change
     assert bounds(controller, "c") == [(0.2, 0.5), (0.5, 0.9)]
-    # In the tier itself, only the item which has been moved changes
-    assert bounds(controller, "a") == [(0.2, 0.6), (0.5, 0.9)]
+    # In the tier itself, the next annotation shares the boundary: it follows too
+    assert bounds(controller, "a") == [(0.2, 0.6), (0.6, 0.9)]
 
 
 def test_dragging_a_whole_annotation_with_the_mouse_moves_both_boundaries(window, two_locked_tiers):
@@ -1460,10 +1460,10 @@ def test_moving_boundaries_reaches_annotations_which_are_not_drawn(two_locked_ti
     from spiny.annotations.model import Annotation
 
     controller = two_locked_tiers
-    hidden = Annotation(0.6, 0.7, "far")
+    hidden = Annotation(0.95, 0.99, "far")
     controller.model.annotations["b"].append(hidden)
-    controller.view.tiers_dict["b"].moveBoundaries([(0.6, 0.65)])
-    assert hidden.start_time == 0.65
+    controller.view.tiers_dict["b"].moveBoundaries([(0.95, 0.96)])
+    assert hidden.start_time == 0.96
 
 
 def test_locked_moves_count_as_unsaved_changes(two_locked_tiers, window, monkeypatch):
@@ -2013,3 +2013,75 @@ def test_edition_of_the_label_ends_with_the_selection(edited):
     history.update_current_annotation(None)
     history.editLabel()  # nothing is selected: nothing to edit
     assert tier._editor.isHidden()
+
+
+def assert_no_overlap(controller):
+    for name, tier in controller.model.annotations.items():
+        ordered = sorted(tier, key=lambda a: a.start_time)
+        assert all(a.start_time < a.end_time for a in ordered), name
+        assert all(x.end_time <= y.start_time + 1e-9 for x, y in zip(ordered, ordered[1:])), name
+
+
+def with_gap(controller, tier="a"):
+    """The second annotation of the tier starts at 0.6: a gap after the first one, which ends at 0.5"""
+    rendered(controller, tier, 1).setBounds(0.6, 0.9)
+
+
+def drag_whole(item, start, end):
+    """What a drag of the whole annotation does: both lines move, then the region reports it once"""
+    item.blockLineSignal = True
+    item.lines[0].setPos(start)
+    item.lines[1].setPos(end)
+    item.blockLineSignal = False
+    item.sigRegionChanged.emit(item)
+    item.sigRegionChangeFinished.emit(item)
+
+
+def test_a_shared_boundary_moves_both_annotations_of_the_tier(history):
+    rendered(history, "a", 0).lines[1].setValue(0.6)
+    assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    assert bounds(history, "b") == [(0.2, 0.5), (0.5, 0.9)]  # not locked
+
+
+def test_a_shared_boundary_stops_before_the_neighbour_disappears(history):
+    from spiny.annotations.visualisation import MIN_DURATION
+
+    rendered(history, "a", 0).lines[1].setValue(1.5)
+    assert bounds(history, "a") == [(0.2, round(0.9 - MIN_DURATION, 4)), (round(0.9 - MIN_DURATION, 4), 0.9)]
+    assert_no_overlap(history)
+
+
+def test_a_boundary_stops_at_the_next_annotation(history):
+    with_gap(history)
+    rendered(history, "a", 0).lines[1].setValue(0.8)
+    assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+    rendered(history, "a", 1).lines[0].setValue(0.1)
+    assert bounds(history, "a") == [(0.2, 0.202), (0.202, 0.9)]  # now shared: both follow, each keeps a duration
+    assert_no_overlap(history)
+
+
+def test_a_whole_annotation_stops_at_its_neighbour_and_keeps_its_duration(history):
+    with_gap(history)
+    drag_whole(rendered(history, "a", 0), 0.4, 0.7)
+    assert bounds(history, "a") == [(0.3, 0.6), (0.6, 0.9)]
+    drag_whole(rendered(history, "a", 0), -0.2, 0.1)
+    assert bounds(history, "a")[0] == (0.0, 0.3)
+
+
+def test_typed_times_cannot_cover_another_annotation(history):
+    history.update_current_annotation(rendered(history, "a", 0))
+    history._wEndTime.setText("0.95")
+    history.onTimeEdited()
+    assert bounds(history, "a") == [(0.2, 0.5), (0.5, 0.9)] and history._wEndTime.text() == "0.5000"
+    history._wEndTime.setText("0.6")
+    history.onTimeEdited()
+    assert bounds(history, "a") == [(0.2, 0.6), (0.6, 0.9)]
+
+
+def test_a_locked_tier_does_not_follow_into_an_overlap(two_locked_tiers):
+    controller = two_locked_tiers
+    with_gap(controller, "b")
+    rendered(controller, "a", 0).lines[1].setValue(0.7)
+    assert bounds(controller, "a") == [(0.2, 0.7), (0.7, 0.9)]
+    assert bounds(controller, "b") == [(0.2, 0.5), (0.6, 0.9)]
+    assert_no_overlap(controller)
