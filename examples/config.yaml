@@ -7,6 +7,9 @@
 # Quote them: an unquoted # starts a comment in YAML.
 # Shortcuts are written as in Qt ("Ctrl+Shift+P", "Space", "F5", ...); an empty value removes a shortcut.
 # The wheel can zoom, pan or do nothing (none); two fingers on a trackpad are a wheel with two directions.
+# The levels of the reassigned spectrogram are relative to its maximum: "exact" analyses the whole signal for it (seconds
+# on a long recording, at every change of an analysis setting), "cheaper" a part of the signal spread over it (constant
+# time, the brightest cells can be a few dB off).
 
 theme: light
 shortcuts:
@@ -40,6 +43,8 @@ wheel:
   wheel_left_right: pan
   shift_wheel_up_down: pan
   shift_wheel_left_right: pan
+spectrogram:
+  reassigned_reference: cheaper
 themes:
   light:
     window: '#efefef'

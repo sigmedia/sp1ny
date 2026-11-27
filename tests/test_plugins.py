@@ -417,27 +417,32 @@ def test_window_shape_has_a_control(spectrogram):
     assert controller._extractor.settings.window == "hanning" and refreshes
 
 
+def energy(codes):
+    """The power of the cells of a spectrogram, relative to its maximum"""
+    return 10 ** ((codes.astype(float) * 80 / 255 - 80) / 10)
+
+
 @pytest.mark.core
+@pytest.mark.parametrize("rate", [16000, 44100])  # NOTE: the analysed signal is decimated at 44.1 kHz
 @pytest.mark.parametrize("reassigned", [False, True])
-def test_reassignment_moves_the_energy_to_the_time_and_frequency_of_the_signal(reassigned):
+def test_reassignment_moves_the_energy_to_the_time_and_frequency_of_the_signal(reassigned, rate):
     from spiny.plugins.spectrum.extractor import SpectrogramSettings, compute_spectrogram
 
-    rate, level_20_db = 16000, 20 * 255 / 80
     sine = (0.5 * np.sin(2 * np.pi * 1240 * np.arange(rate) / rate)).astype(np.float32)
     spectrogram = compute_spectrogram(sine, rate, SpectrogramSettings(framelength=20, reassigned=reassigned))
-    profile = spectrogram.codes[spectrogram.codes.shape[0] // 2].astype(float)
+    per_bin = energy(spectrogram.codes).sum(axis=0)
     bin_width = spectrogram.top_frequency / spectrogram.codes.shape[1]
-    assert profile.argmax() == int(1240 // bin_width)
-    nb_bins = (profile > profile.max() - level_20_db).sum()
-    assert nb_bins == 1 if reassigned else nb_bins > 5
+    assert per_bin.argmax() == int(1240 // bin_width)
+    in_peak = per_bin.max() / per_bin.sum()
+    assert in_peak > 0.99 if reassigned else in_peak < 0.9
 
     impulse = np.zeros(rate, dtype=np.float32)
-    impulse[8005] = 1.0  # 0.5003 s
+    impulse[round(0.5003 * rate)] = 1.0
     spectrogram = compute_spectrogram(impulse, rate, SpectrogramSettings(reassigned=reassigned))
-    profile = spectrogram.codes[:, 50].astype(float)
-    assert spectrogram.start_time + profile.argmax() * spectrogram.frame_duration == pytest.approx(0.5, abs=1e-9)
-    nb_frames = (profile > profile.max() - level_20_db).sum()
-    assert nb_frames == 1 if reassigned else nb_frames > 1
+    per_frame = energy(spectrogram.codes).sum(axis=1)
+    assert spectrogram.start_time + per_frame.argmax() * spectrogram.frame_duration == pytest.approx(0.5, abs=1e-9)
+    in_peak = per_frame.max() / per_frame.sum()
+    assert in_peak > 0.99 if reassigned else in_peak < 0.9
 
 
 def test_reassigned_plugin_keeps_its_analysis_through_the_panel_and_the_reset(player):
@@ -451,3 +456,27 @@ def test_reassigned_plugin_keeps_its_analysis_through_the_panel_and_the_reset(pl
     assert controller._panelSettings().reassigned and controller._panelSettings().framelength == 12
     controller.resetConfiguration()
     assert controller._extractor.settings.reassigned and controller._extractor.settings.framelength == 5
+
+
+def test_cheaper_reference_of_the_reassigned_spectrogram_only_analyses_a_part(monkeypatch):
+    import spiny.plugins.spectrum.extractor as extractor
+    from spiny.plugins.spectrum.extractor import SpectrogramSettings, compute_spectrogram
+
+    # A quiet sine, with a burst 40 dB louder in its second block (frames 128 to 255: 0.26 s to 0.51 s)
+    rate, nb_frames = 16000, 4 * extractor.BLOCK_SIZE
+    signal = 0.01 * np.sin(2 * np.pi * 1000 * np.arange(nb_frames * 32 + 400) / rate)
+    signal[5000:7000] *= 100
+    signal = signal.astype(np.float32)
+    settings = SpectrogramSettings(reassigned=True)
+    monkeypatch.setattr(extractor, "_maxima", {})
+
+    def quiet_maximum(mode):
+        monkeypatch.setitem(extractor.SPECTROGRAM, "reassigned_reference", mode)
+        return int(compute_spectrogram(signal, rate, settings, 0.7, 0.9).codes.max())
+
+    assert quiet_maximum("exact") == pytest.approx(128, abs=3)  # 40 dB below the burst
+    monkeypatch.setattr(extractor, "MAX_REFERENCE_BLOCKS", 2)  # one block in 2 or 3, from the first: not the burst
+    assert quiet_maximum("cheaper") == 255
+    monkeypatch.setattr(extractor, "MAX_REFERENCE_BLOCKS", 100)
+    monkeypatch.setattr(extractor, "_maxima", {})
+    assert quiet_maximum("cheaper") == quiet_maximum("exact")  # every block: the same reference

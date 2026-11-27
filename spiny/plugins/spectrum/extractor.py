@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 import weakref
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
+from spiny.config import SPECTROGRAM
 from spiny.core import player
 
 #: The codes 0 and 255 of a spectrogram correspond to DB_FLOOR and 0 dB, so the displayed level range can change
@@ -218,25 +221,53 @@ def _window_values(shape: str, nb_samples: int, width: float) -> np.ndarray:
 #: The largest number of frames or frequency bins per width of the window, as Praat limits them
 MAX_OVERSAMPLING = 8
 
+#: The largest number of blocks the "cheaper" reference of a reassigned spectrogram analyses (spread over the signal)
+MAX_REFERENCE_BLOCKS = 256
+
 #: The maxima of the last analyses, by sampling rate and settings: finding one needs the analysis of the whole signal,
 #: so it is only done once (also when going back and forth between the usual and the reassigned spectrograms)
 _maxima: dict[tuple, tuple[weakref.ref, float]] = {}
 MAX_KEPT_MAXIMA = 8
 
 
+def _fast_fft_length(length: int) -> int:
+    """Give the smallest length, at least `length`, whose only prime factors are 2, 3 and 5: its FFT is fast
+
+    Parameters
+    ----------
+    length : int
+        The shortest length
+
+    Returns
+    -------
+    int
+        The length of the FFT
+    """
+    best = 1 << (length - 1).bit_length()
+    power_of_5 = 1
+    while power_of_5 < best:
+        power_of_35 = power_of_5
+        while power_of_35 < best:
+            candidate = power_of_35
+            while candidate < length:
+                candidate *= 2
+            best = min(best, candidate)
+            power_of_35 *= 3
+        power_of_5 *= 5
+    return best
+
+
 def _reassigned_power(
     signal: np.ndarray,
     sample_duration: float,
-    window: np.ndarray,
+    shape: str,
+    physical_width: float,
     half_window: int,
     first_time: float,
     time_step: float,
     nb_frames: int,
-    n_fft: int,
     nb_bins: int,
-    bin_samples: int,
     frequency_step: float,
-    scale: float,
 ) -> Callable[[int, int], np.ndarray]:
     """Give the function computing the reassigned power of frames, on the frames and bins of the usual spectrogram
 
@@ -246,84 +277,148 @@ def _reassigned_power(
         t̂ = t + Re(X_th · conj(X_h)) / |X_h|²        f̂ = f − Im(X_dh · conj(X_h)) / (2π |X_h|²)
 
     Energy can come from frames on each side of a block: they are analysed too. A cell moved further than half the
-    window is dropped, as its position is meaningless.
+    window is dropped, as its position is meaningless. The power is relative: the levels are relative to the maximum.
 
-    The frequency of a cell comes from the spectra, not from the FFT grid: the FFT is only as long as the window,
-    instead of the zero-padded FFT of the usual spectrogram, and only the bins whose energy can reach the displayed
-    frequencies are reassigned. This makes it about as fast as the usual spectrogram.
+    Speed: the frequency of a cell comes from the spectra, not from the FFT grid, so
+
+    - the FFT is only as long as the window (rounded up to a fast length), not zero-padded as for the usual spectrogram;
+    - when the sampling rate is well above twice the highest frequency which can reach the image, each block first
+      band-limits and decimates the part of the signal it reads (one FFT), so the FFTs of its frames are shorter;
+    - with the Gaussian window of Praat, dh/dt = −k · t·h (up to its constant offset, 86 dB lower), so the frequency
+      comes from the same spectra as the time: two FFTs per frame instead of three.
 
     Parameters
     ----------
     signal : np.ndarray
-        The whole signal, dtype float32
+        The whole signal
     sample_duration : float
         The duration of a sample, in seconds
-    window : np.ndarray
-        The analysis window, shape (2 × half_window,)
+    shape : str
+        The window shape, see `WINDOW_SHAPES`
+    physical_width : float
+        The physical width of the window, in seconds
     half_window : int
-        Half the number of samples of the window
+        Half the number of samples of the window of the usual spectrogram (it places the frames)
     first_time : float
         The centre of the first frame, in seconds
     time_step : float
         The time between two frames, in seconds
     nb_frames : int
         The number of frames of the signal
-    n_fft : int
-        The length of the FFT of the usual spectrogram
     nb_bins : int
         The number of frequency bins
-    bin_samples : int
-        The number of FFT bins per frequency bin
     frequency_step : float
         The width of a frequency bin, in Hz
-    scale : float
-        The factor converting the squared FFT magnitudes into the power of the usual spectrogram
 
     Returns
     -------
     callable
         Computes the power of the frames [first, last), shape (last - first, nb_bins), dtype float64
     """
-    nb_window = window.shape[0]
+    # The highest frequency whose energy can land in the image: the top, and the bandwidth of the window above it
+    reach = nb_bins * frequency_step + 2.0 / physical_width
+    # Decimation by D keeps a transition band of at least 10 % above the reach, where the low-pass rolls off
+    decimation = max(1, int(0.5 / (sample_duration * reach * 1.1)))
+    step = sample_duration * decimation  # the duration of a sample of the analysed signal
+
+    nb_window = 2 * (int(np.floor(physical_width / step)) // 2 - 1)  # NOTE: as Praat places its window
+    window = _window_values(shape, nb_window, physical_width / step)
     offsets = np.arange(nb_window)
-    lags = (offsets - 0.5 * (nb_window - 1)) * sample_duration  # NOTE: the centre of the window is between 2 samples
-    # NOTE: float64, as numpy computes the FFT of float32 frames by groups of three windows much more slowly
-    windows = np.stack([window, lags * window, np.gradient(window) / sample_duration])
-    reassigned_fft = 1 << (nb_window - 1).bit_length()
-    # The bins above the top frequency by less than the bandwidth of the window can bring energy below it
-    reach = nb_bins * frequency_step + 2.0 / (nb_window * sample_duration)
-    nb_fft_bins = min(reassigned_fft // 2 + 1, math.ceil(reach * sample_duration * reassigned_fft) + 1)
-    fft_frequencies = np.arange(nb_fft_bins) / (sample_duration * reassigned_fft)
-    # A bin of this FFT covers several bins of the zero-padded one: the same power as the usual spectrogram
-    scale *= n_fft / reassigned_fft
-    max_shift = half_window * sample_duration
+    lags = (offsets - 0.5 * (nb_window - 1)) * step  # NOTE: the centre of the window is between 2 samples
+    gaussian_rate = 96.0 / physical_width**2 if shape == "gaussian" else None
+    # NOTE: float64, as numpy computes the FFT of float32 frames by groups of windows much more slowly
+    windows = np.stack([window, lags * window] + ([] if gaussian_rate else [np.gradient(window) / step]))
+    n_fft = _fast_fft_length(nb_window)
+    nb_fft_bins = min(n_fft // 2 + 1, math.ceil(reach * step * n_fft) + 1)
+    fft_frequencies = np.arange(nb_fft_bins) / (step * n_fft)
+    scale = 1.0 / float(np.sum(window**2))
+    max_shift = 0.5 * physical_width
     margin = math.ceil(max_shift / time_step)
     origin = first_time - 0.5 * time_step
+    # NOTE: the buffers of the FFT are reused by each thread: allocating megabytes for every block costs page faults
+    buffers = threading.local()
+
+    # The low-pass before the decimation: flat up to the reach, raised cosine down to the new Nyquist frequency
+    nyquist = 0.5 / step
+    guard = math.ceil(4.0 / ((nyquist - reach) * sample_duration))  # NOTE: where the edges of the low-pass ring
+
+    def band_limited(start: int, end: int) -> tuple[np.ndarray, int]:
+        """Band-limit and decimate the samples [start, end) of the signal (zeros outside of it)
+
+        Parameters
+        ----------
+        start : int
+            The first sample
+        end : int
+            The sample after the last one
+
+        Returns
+        -------
+        np.ndarray
+            The decimated samples: the sample i is the sample `first` + i × decimation of the signal
+        int
+            first, the sample of the signal the first decimated sample corresponds to
+        """
+        first, last = start - guard, end + guard
+        length = decimation * _fast_fft_length(-(-(last - first) // decimation))
+        part = np.zeros(length)
+        inside = slice(max(first, 0), min(first + length, signal.shape[0]))
+        part[inside.start - first : inside.stop - first] = signal[inside]
+        spectrum = np.fft.rfft(part)[: length // decimation // 2 + 1]
+        frequencies = np.arange(spectrum.shape[0]) / (length * sample_duration)
+        roll_off = 0.5 + 0.5 * np.cos(np.pi * np.clip((frequencies - reach) / (nyquist - reach), 0.0, 1.0))
+        spectrum *= roll_off
+        return np.fft.irfft(spectrum, length // decimation) / decimation, first
 
     def compute_power(first: int, last: int) -> np.ndarray:
         start, end = max(first - margin, 0), min(last + margin, nb_frames)
         times = first_time + np.arange(start, end) * time_step
-        starts = np.floor((times - 0.5 * sample_duration) / sample_duration).astype(np.intp) + 1 - half_window
-        centres = (starts + half_window) * sample_duration
-        frames = signal[starts[:, None] + offsets]
-        spectra = np.fft.rfft(frames[:, None, :] * windows, reassigned_fft, axis=2)[:, :, :nb_fft_bins]
-        spectrum, time_spectrum, derivative_spectrum = spectra[:, 0], spectra[:, 1], spectra[:, 2]
+        # The frames of the usual spectrogram, as placed by Praat, in samples of the signal: their centre ...
+        centres = np.floor((times - 0.5 * sample_duration) / sample_duration) + 0.5
+        if decimation == 1:
+            source, source_first = signal, 0
+        else:
+            span = nb_window * decimation
+            source, source_first = band_limited(int(centres[0]) - span, int(centres[-1]) + span + 2)
+        # ... then the closest frame of the analysed signal, with its exact centre
+        starts = np.rint((centres - source_first) / decimation - 0.5 * (nb_window - 1)).astype(np.intp)
+        frame_centres = (source_first + decimation * (starts + 0.5 * (nb_window - 1)) + 0.5) * sample_duration
+        # The windowed frames are written into the zero-padded buffer of the FFT: no index array, no copy
+        shape = (starts.shape[0], windows.shape[0], n_fft)
+        if getattr(buffers, "frames", None) is None or buffers.frames.shape != shape:
+            buffers.frames = np.zeros(shape)
+            buffers.spectra = np.empty(shape[:2] + (n_fft // 2 + 1,), dtype=np.complex128)
+        frames = buffers.frames[:, :, :nb_window]
+        np.multiply(sliding_window_view(source, nb_window)[starts][:, None, :], windows, out=frames)
+        spectra = np.fft.rfft(buffers.frames, axis=2, out=buffers.spectra)[:, :, :nb_fft_bins]
+        spectrum = spectra[:, 0]
         power = spectrum.real**2 + spectrum.imag**2
-        with np.errstate(divide="ignore", invalid="ignore"):
-            time_shift = (time_spectrum * spectrum.conj()).real / power
-            frequency_shift = (derivative_spectrum * spectrum.conj()).imag / (2 * np.pi * power)
-        frame_index = np.floor((centres[:, None] + time_shift - origin) / time_step) - first
-        bin_index = np.floor((fft_frequencies - frequency_shift) / frequency_step)
-        keep = (
-            (power > 0)
-            & (np.abs(time_shift) <= max_shift)
-            & (frame_index >= 0)
-            & (frame_index < last - first)
-            & (bin_index >= 0)
-            & (bin_index < nb_bins)
-        )
-        cells = frame_index[keep].astype(np.intp) * nb_bins + bin_index[keep].astype(np.intp)
-        moved = np.bincount(cells, weights=power[keep], minlength=(last - first) * nb_bins)
+        cross = spectra[:, 1] * spectrum.conj()
+        count = (last - first) * nb_bins
+        with np.errstate(divide="ignore", invalid="ignore"):  # NOTE: a cell without power gets NaN, rejected below
+            inverse = 1.0 / power
+            time_shift = cross.real * inverse
+            if gaussian_rate:
+                frequency_shift = cross.imag * inverse
+                frequency_shift *= -gaussian_rate / (2 * np.pi)
+            else:
+                frequency_shift = (spectra[:, 2] * spectrum.conj()).imag * inverse
+                frequency_shift /= 2 * np.pi
+            # NOTE: int(x + 1) - 1 is floor(x) above -1, and stays negative below: those cells are rejected anyway
+            row_positions = time_shift + (frame_centres[:, None] - origin - (first - 1) * time_step)
+            row_positions *= 1.0 / time_step
+            rows = row_positions.astype(np.intp) - 1
+            column_positions = (fft_frequencies + frequency_step) - frequency_shift
+            column_positions *= 1.0 / frequency_step
+            columns = column_positions.astype(np.intp) - 1
+            valid = np.abs(time_shift) <= max_shift
+        # A negative index is a huge unsigned one: one comparison checks both ends
+        valid &= rows.view(np.uintp) < last - first
+        valid &= columns.view(np.uintp) < nb_bins
+        rows *= nb_bins
+        rows += columns
+        cells = np.where(valid, rows, count)  # NOTE: the rejected cells go to an extra cell, dropped
+        moved = np.bincount(cells.ravel(), weights=power.ravel(), minlength=count + 1)[:count]
         return moved.reshape(last - first, nb_bins) * scale
 
     return compute_power
@@ -415,20 +510,25 @@ def _prepare_analysis(signal: np.ndarray, sampling_rate: int, settings: Spectrog
     compute_power: Callable[[int, int], np.ndarray] = usual_power
     if settings.reassigned:
         compute_power = _reassigned_power(
-            signal, sample_duration, window, half_window, first_time, time_step, nb_frames, n_fft,
-            nb_bins, bin_samples, frequency_step, scale,
+            signal, sample_duration, settings.window, physical_width, half_window, first_time, time_step, nb_frames,
+            nb_bins, frequency_step,
         )  # fmt: skip
 
     # The levels are relative to the maximum of the whole analysis, as what Praat shows
     root = signal
     while isinstance(root.base, np.ndarray):
         root = root.base
-    key = (sampling_rate, settings)
+    cheaper = settings.reassigned and SPECTROGRAM["reassigned_reference"] == "cheaper"
+    key = (sampling_rate, settings, cheaper)
     known = _maxima.get(key)
     if known is not None and known[0]() is root:
         maximum = known[1]
     else:
         ranges = [(start, min(start + BLOCK_SIZE, nb_frames)) for start in range(0, nb_frames, BLOCK_SIZE)]
+        if cheaper:
+            # shortcut: the maximum of blocks spread over the signal, the brightest cells can be a few dB off; set
+            #           "reassigned_reference: exact" in the configuration for colours relative to the true maximum
+            ranges = ranges[:: math.ceil(len(ranges) / MAX_REFERENCE_BLOCKS)]
         with ThreadPoolExecutor(max_workers=NB_WORKERS) as pool:
             maximum = max(float(power.max()) for power in pool.map(lambda r: compute_power(*r), ranges))
         _maxima.pop(key, None)

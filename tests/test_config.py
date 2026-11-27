@@ -27,11 +27,13 @@ def write(tmp_path: pathlib.Path, text: str) -> pathlib.Path:
 
 
 def test_example_lists_every_setting_with_its_default_value():
+    from spiny.config import SPECTROGRAM
     from spiny.gui.shortcuts import SHORTCUTS, WHEEL_ACTIONS
     from spiny.gui.theme import THEMES
 
     example = yaml.safe_load((EXAMPLES / "config.yaml").read_text(encoding="utf-8"))
-    assert example == {"theme": "light", "shortcuts": SHORTCUTS, "wheel": WHEEL_ACTIONS, "themes": THEMES}
+    expected = {"theme": "light", "shortcuts": SHORTCUTS, "wheel": WHEEL_ACTIONS, "themes": THEMES}
+    assert example == expected | {"spectrogram": SPECTROGRAM}
 
 
 @pytest.mark.core
@@ -150,3 +152,16 @@ wheel:
     assert shortcuts.wheel_action(horizontal=True, shift=False) == "none"
     assert shortcuts.wheel_action(horizontal=False, shift=True) == "pan"  # the invalid one keeps its value
     assert '"shift_wheel_up_down"' in caplog.text and '"no_such_gesture"' in caplog.text
+
+
+def test_spectrogram_reference_can_be_configured(settings, tmp_path, caplog, monkeypatch):
+    import spiny.config
+    from spiny.config import load_config
+
+    monkeypatch.setattr(spiny.config, "SPECTROGRAM", dict(spiny.config.SPECTROGRAM))
+    assert spiny.config.SPECTROGRAM["reassigned_reference"] == "cheaper"  # the default
+    load_config(write(tmp_path, "spectrogram:\n  reassigned_reference: exact\n"))
+    assert spiny.config.SPECTROGRAM["reassigned_reference"] == "exact"
+    load_config(write(tmp_path, "spectrogram:\n  reassigned_reference: fast\n  colour: red\n"))
+    assert spiny.config.SPECTROGRAM["reassigned_reference"] == "exact"
+    assert '"reassigned_reference": fast' in caplog.text and '"colour"' in caplog.text

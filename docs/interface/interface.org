@@ -35,8 +35,9 @@ an =applyTheme= method, called on everything which exists, also the plots of hid
 
 Implementation: [[file:../../spiny/gui/shortcuts.py]], [[file:../../spiny/config.py]], [[file:../../spiny/gui/shortcuts_dialog.py]].
 
-The code refers to an action by its name. The YAML file changes the themes, the shortcuts and the wheel, and a mistake is
-reported in the log and keeps the default. Two actions cannot share a shortcut, as Qt would trigger neither. The dialog applies
+The code refers to an action by its name. The YAML file changes the themes, the shortcuts, the wheel and how the reference
+of the reassigned spectrogram is found (see [[file:../visualisation/spectrogram-reassigned.org][its page]]), and a
+mistake is reported in the log and keeps the default. Two actions cannot share a shortcut, as Qt would trigger neither. The dialog applies
 the shortcuts at once, and writes those which are not the defaults in the configuration file, keeping its other settings.
 
 Buttons use =QShortcut= rather than =QAbstractButton.setShortcut=, which delays the click by 100 ms.

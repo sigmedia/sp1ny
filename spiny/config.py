@@ -1,4 +1,4 @@
-"""The configuration file of the user: the theme, the keyboard shortcuts and the wheel
+"""The configuration file of the user: the theme, the keyboard shortcuts, the wheel and the spectrograms
 
 See examples/config.yaml for every setting and its default value. A mistake in the file is reported in the log and
 that setting keeps its default: it must never prevent the application from starting.
@@ -25,6 +25,36 @@ from spiny.gui.theme import THEMES, configure_themes
 logger = logging.getLogger(__name__)
 
 _config_path: pathlib.Path | None = None  # The file of `load_config`
+
+#: The settings of the spectrograms. "reassigned_reference": how the maximum the levels of the reassigned spectrogram
+#: are relative to is found: "exact" analyses the whole signal (seconds on a long recording, for every change of an
+#: analysis setting), "cheaper" a part of it spread over the signal (constant time; the brightest cells can be a few
+#: dB off)
+SPECTROGRAM: dict[str, str] = {"reassigned_reference": "cheaper"}
+
+#: The values each spectrogram setting accepts
+SPECTROGRAM_CHOICES: dict[str, tuple[str, ...]] = {"reassigned_reference": ("exact", "cheaper")}
+
+
+def configure_spectrogram(overrides: dict[str, Any]) -> None:
+    """Change the settings of the spectrograms; a mistake is reported in the log and that setting keeps its value
+
+    Parameters
+    ----------
+    overrides : dict
+        The settings to change
+    """
+    for name, value in overrides.items():
+        if name not in SPECTROGRAM:
+            logger.warning(
+                'Configuration: unknown spectrogram setting "%s", available: %s', name, ", ".join(SPECTROGRAM)
+            )
+        elif value not in SPECTROGRAM_CHOICES[name]:
+            logger.warning(
+                'Configuration: invalid value for "%s": %s (%s)', name, value, ", ".join(SPECTROGRAM_CHOICES[name])
+            )
+        else:
+            SPECTROGRAM[name] = value
 
 
 def default_config_path() -> pathlib.Path:
@@ -124,12 +154,13 @@ def load_config(path: str | os.PathLike | None = None) -> str:
         logger.warning('The configuration file "%s" must contain a mapping, it is ignored', path)
         return "light"
 
-    for key in config.keys() - {"theme", "themes", "shortcuts", "wheel"}:
+    for key in config.keys() - {"theme", "themes", "shortcuts", "wheel", "spectrogram"}:
         logger.warning('Configuration: unknown setting "%s"', key)
 
     configure_themes(_section(config, "themes"))
     configure_shortcuts(_section(config, "shortcuts"))
     configure_wheel(_section(config, "wheel"))
+    configure_spectrogram(_section(config, "spectrogram"))
 
     theme_name = config.get("theme", "light")
     if not isinstance(theme_name, str) or theme_name not in THEMES:
