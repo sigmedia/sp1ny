@@ -85,13 +85,13 @@ def test_too_long_visible_part_shows_a_message_then_the_spectrogram(spectrogram)
     assert controller._extractor.spectrogram.covers(40, 70)
 
 
-def test_max_duration_slider_applies_to_the_visible_part(spectrogram):
+def test_max_duration_applies_to_the_visible_part(spectrogram):
     controller, _, _ = spectrogram
-    controller._max_duration.setValue(5)
+    controller.setMaxDuration(5)
     wait_for_analysis(controller)
     assert controller._extractor.spectrogram is None and "maximum of 5 s" in controller.widget._message.text()
 
-    controller._max_duration.setValue(10)
+    controller.setMaxDuration(10)
     wait_for_analysis(controller)
     assert controller._extractor.spectrogram.covers(20, 30)
 

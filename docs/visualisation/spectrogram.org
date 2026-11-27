@@ -77,4 +77,5 @@ rows. The memory is one byte per kept cell, whatever the length of the recording
 4. *Reuse*: with the same settings, the frames already computed are copied, and only the new ones are computed.
 5. *In the background*: the analysis runs in a worker thread. Each one has a generation number, so that the result of an
    outdated one is dropped, and a request made during an analysis waits for it, only the latest being kept.
-6. *Maximum visible duration*: above it (30 s by default), the spectrogram is freed and a message is shown instead.
+6. *Maximum visible duration*: above it (30 s by default), the spectrogram is freed and a message is shown instead. It is
+   set in the general group of the data tab, for both spectrograms.

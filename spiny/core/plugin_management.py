@@ -9,6 +9,10 @@ import pyqtgraph as pg
 from pyqtgraph.dockarea import Dock
 from pyqtgraph.Qt import QtWidgets
 
+#: The longest visible part, in seconds, for which the plugins analysing only the visible part (the spectrograms)
+#: compute something, by default: it is set for all of them in the general group of the data tab
+DEFAULT_MAX_DURATION = 30
+
 
 class DataController:
     """Controller of a data plugin: links an extractor (computes the data) and a widget (renders it)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets, isQObjectAlive
 
-from spiny.core import DataController, player
+from spiny.core import DEFAULT_MAX_DURATION, DataController, player
 from spiny.gui.helpers.widgets import LabelledSlider
 
 from .extractor import (
@@ -44,7 +44,8 @@ class SpectrumController(DataController):
       ready, and an analysis asked for in the meantime waits for it, so the view keeps being updated during
       a drag. Each analysis also covers a margin around the view, and only computes the frames it does not
       have yet. Nothing is computed if the current spectrogram covers the view and half of its margin.
-    - When the visible range is longer than `max_duration`, nothing is computed: the spectrogram is freed
+    - When the visible range is longer than `max_duration` (set by the general group of the data tab, see
+      `setMaxDuration`), nothing is computed: the spectrogram is freed
       and a message is shown instead, until the user zooms in.
 
     Parameters
@@ -65,8 +66,6 @@ class SpectrumController(DataController):
     #: Delay between a change of the view or of a setting and the analysis: gathers one burst of mouse events
     ANALYSIS_DELAY_MS = 30
 
-    DEFAULT_MAX_DURATION = 30
-
     #: The part computed on each side of the view, as a fraction of its width and in seconds at most
     MARGIN_FRACTION = 0.5
     MAX_MARGIN = 30.0
@@ -84,7 +83,7 @@ class SpectrumController(DataController):
         self._analysis_timer.setInterval(self.ANALYSIS_DELAY_MS)
         self._analysis_timer.timeout.connect(self._requestAnalysis)
 
-        self.max_duration = self.DEFAULT_MAX_DURATION
+        self.max_duration = DEFAULT_MAX_DURATION
         self._active = False  # True while the plugin is displayed
         self._wav_plot = None
         self._generation = 0  # incremented by every new analysis: only the latest one is shown
@@ -97,12 +96,11 @@ class SpectrumController(DataController):
     ###########################################################################
 
     def resetConfiguration(self) -> None:
-        """Go back to the default analysis, display range and maximum visible duration"""
+        """Go back to the default analysis and display range"""
         self._cancelAnalyses()
         self._extractor.settings = self._default_settings
         self._widget.frequency_range = (0.0, self._extractor.settings.max_frequency)
         self._widget.db_range = DEFAULT_DB_RANGE
-        self.max_duration = self.DEFAULT_MAX_DURATION
 
     def setWavPlot(self, wav_plot: pg.PlotWidget) -> None:
         """Define the waveform plot: it gives the time axis, so its visible range is the one to analyse
@@ -171,7 +169,7 @@ class SpectrumController(DataController):
         super().release()
         self._widget.setMessage(
             f"The visible part lasts {visible_duration:.1f} s, more than the maximum of {self.max_duration} s.\n"
-            "Zoom in to see the spectrogram."
+            "Zoom in to see the spectrogram, or raise the maximum in the general group above."
         )
 
     def _scheduleAnalysis(self, *args: Any) -> None:
@@ -290,12 +288,10 @@ class SpectrumController(DataController):
         self._window.setCurrentText(settings.window)
         self._window_length = LabelledSlider(2, 100, int(settings.framelength), _describeWindowLength)
         self._time_step = LabelledSlider(1, 20, int(settings.frameshift), lambda v: f"{v} ms")
-        self._max_duration = LabelledSlider(1, 600, self.max_duration, lambda v: f"{v} s")
         self._frequency_step.valueChanged.connect(self._scheduleAnalysis)
         self._window.currentTextChanged.connect(self._scheduleAnalysis)
         self._window_length.valueChanged.connect(self._scheduleAnalysis)
         self._time_step.valueChanged.connect(self._scheduleAnalysis)
-        self._max_duration.valueChanged.connect(self._onMaxDurationChanged)
 
         analysis_layout = QtWidgets.QFormLayout()
         analysis_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows)  # wider sliders
@@ -304,7 +300,6 @@ class SpectrumController(DataController):
         analysis_layout.addRow("Time step", self._time_step)
         analysis_layout.addRow("Frequency step", self._frequency_step)
         analysis_layout.addRow("Window shape", self._window)
-        analysis_layout.addRow("Max visible duration", self._max_duration)
         analysis_box = QtWidgets.QGroupBox("Analysis")
         analysis_box.setLayout(analysis_layout)
 
@@ -338,7 +333,7 @@ class SpectrumController(DataController):
             window=self._window.currentText(),
         )
 
-    def _onMaxDurationChanged(self, value: int) -> None:
+    def setMaxDuration(self, value: int) -> None:
         """Change the longest visible range for which a spectrogram is computed
 
         Parameters

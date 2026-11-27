@@ -935,7 +935,7 @@ def test_reset_button_of_the_plugin(window, plots):
     controller._window_length.setValue(50)
     controller._max_level.setValue(-20)
     controller._max_frequency.setValue(3000)
-    controller._max_duration.setValue(100)
+    window._max_duration.setValue(100)
     window._cmap_list.setCurrentIndex(2)
     process_events()
 
@@ -947,7 +947,7 @@ def test_reset_button_of_the_plugin(window, plots):
     assert controller._extractor.settings == SpectrogramSettings()
     assert controller.max_duration == 30
     assert controller._max_level.value() == 0 and controller._time_step.value() == 2
-    assert controller._max_frequency.value() == 5000 and controller._max_duration.value() == 30
+    assert controller._max_frequency.value() == 5000 and window._max_duration.value() == 30
     assert controller.widget.db_range == (-70.0, 0.0)
     assert window._cmap_list.currentIndex() == 0
 
@@ -2081,3 +2081,18 @@ def test_a_locked_tier_does_not_follow_into_an_overlap(two_locked_tiers):
     assert bounds(controller, "a") == [(0.2, 0.58), (0.6, 0.9)]
     assert bounds(controller, "b") == [(0.2, 0.5), (0.55, 0.9)]
     assert_no_overlap(controller)
+
+
+def test_max_visible_duration_is_a_general_setting_of_the_spectrograms(window):
+    from spiny.core import plugin_entry_dict
+
+    spectrograms = [plugin_entry_dict[name] for name in ("Spectrogram", "Reassigned spectrogram")]
+    previous = window._plugin_list.currentText()
+    window._plugin_list.setCurrentText("Spectrogram")
+    assert window._max_duration.isEnabled()
+    window._max_duration.setValue(12)
+    assert [controller.max_duration for controller in spectrograms] == [12, 12]
+    window._plugin_list.setCurrentText("Raw DATA")  # it computes the whole signal: the setting does not apply
+    assert not window._max_duration.isEnabled()
+    window._max_duration.setValue(30)
+    window._plugin_list.setCurrentText(previous)
