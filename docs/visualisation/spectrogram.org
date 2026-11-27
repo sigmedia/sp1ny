@@ -59,8 +59,8 @@ d    = clip(10 × log10(max(power / R, 1e-10)), −80, 0)
 code = round((d + 80) × 255 / 80)
 #+end_example
 
-Finding R needs the analysis of the whole signal, without storing it, once per file and per settings. One code is
-0.31 dB, finer than any colormap can show.
+Finding R needs the analysis of the whole signal, without storing it, once per file and per settings (the last few are
+kept). One code is 0.31 dB, finer than any colormap can show.
 
 * Only the frames around the view
 

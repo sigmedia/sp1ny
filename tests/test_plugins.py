@@ -354,11 +354,13 @@ def test_spectrogram_replicates_praat(player, configuration, rate):
     assert slice_.frame_duration == pytest.approx(reference.dx)
 
 
-def test_visible_part_is_the_same_as_in_the_whole_analysis(player):
+@pytest.mark.parametrize("reassigned", [False, True])
+def test_visible_part_is_the_same_as_in_the_whole_analysis(player, reassigned):
     from spiny.plugins.spectrum.extractor import SpectrogramSettings, compute_spectrogram
 
+    # NOTE: reassigned, a frame also gets energy from the frames around it, which may belong to another block
     signal, rate = player.signal[:, 0], player.sampling_rate
-    settings = SpectrogramSettings()
+    settings = SpectrogramSettings(reassigned=reassigned)
     whole = compute_spectrogram(signal, rate, settings)
     part = compute_spectrogram(signal, rate, settings, 1.0, 2.0)
     first = round((part.start_time - whole.start_time) / part.frame_duration)
@@ -413,3 +415,39 @@ def test_window_shape_has_a_control(spectrogram):
     controller._window.setCurrentText("hanning")
     wait_for_analysis(controller)
     assert controller._extractor.settings.window == "hanning" and refreshes
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("reassigned", [False, True])
+def test_reassignment_moves_the_energy_to_the_time_and_frequency_of_the_signal(reassigned):
+    from spiny.plugins.spectrum.extractor import SpectrogramSettings, compute_spectrogram
+
+    rate, level_20_db = 16000, 20 * 255 / 80
+    sine = (0.5 * np.sin(2 * np.pi * 1240 * np.arange(rate) / rate)).astype(np.float32)
+    spectrogram = compute_spectrogram(sine, rate, SpectrogramSettings(framelength=20, reassigned=reassigned))
+    profile = spectrogram.codes[spectrogram.codes.shape[0] // 2].astype(float)
+    bin_width = spectrogram.top_frequency / spectrogram.codes.shape[1]
+    assert profile.argmax() == int(1240 // bin_width)
+    nb_bins = (profile > profile.max() - level_20_db).sum()
+    assert nb_bins == 1 if reassigned else nb_bins > 5
+
+    impulse = np.zeros(rate, dtype=np.float32)
+    impulse[8005] = 1.0  # 0.5003 s
+    spectrogram = compute_spectrogram(impulse, rate, SpectrogramSettings(reassigned=reassigned))
+    profile = spectrogram.codes[:, 50].astype(float)
+    assert spectrogram.start_time + profile.argmax() * spectrogram.frame_duration == pytest.approx(0.5, abs=1e-9)
+    nb_frames = (profile > profile.max() - level_20_db).sum()
+    assert nb_frames == 1 if reassigned else nb_frames > 1
+
+
+def test_reassigned_plugin_keeps_its_analysis_through_the_panel_and_the_reset(player):
+    from spiny.core import plugin_entry_dict
+    from spiny.plugins.spectrum_reassigned import controller
+
+    assert plugin_entry_dict["Reassigned spectrogram"] is controller
+    holder = QtWidgets.QWidget()  # noqa: F841 (keeps the panel alive)
+    controller.setControlPanel(QtWidgets.QVBoxLayout(holder))
+    controller._window_length.setValue(12)
+    assert controller._panelSettings().reassigned and controller._panelSettings().framelength == 12
+    controller.resetConfiguration()
+    assert controller._extractor.settings.reassigned and controller._extractor.settings.framelength == 5

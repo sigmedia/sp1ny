@@ -25,6 +25,7 @@ computed or kept at full precision*: the screen has far fewer columns than a rec
 |--------------------------------------------------------------+----------------------------------------------------------|
 | [[file:visualisation/spectrogram.org][Spectrogram]]                  | the analysis of Praat in numpy, on the visible part, live |
 | [[file:visualisation/spectrogram-praat.org][Spectrogram (Praat)]]    | parselmouth by chunks: the reference for debugging       |
+| [[file:visualisation/spectrogram-reassigned.org][Reassigned spectrogram]] | the energy moved to its centre of gravity, by blocks |
 | [[file:visualisation/raw-data.org][Raw data]]                        | memory-mapped coefficients                               |
 | [[file:visualisation/wavelet.org][Wavelet]]                          | wavelet transform of a prosodic contour                  |
 

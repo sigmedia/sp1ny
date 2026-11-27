@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
@@ -35,7 +36,7 @@ class _AnalysisSignals(QtCore.QObject):
 
 
 class SpectrumController(DataController):
-    """Controller of the "Spectrogram" plugin: only the visible part of the signal is analysed, live
+    """Controller of a spectrogram plugin: only the visible part of the signal is analysed, live
 
     - The display settings (frequency range, maximum level, dynamic range) are applied instantly.
     - A change of the visible range or of an analysis setting (window, window length, time step) starts
@@ -52,6 +53,8 @@ class SpectrumController(DataController):
         The spectrogram extractor
     widget : SpectrogramPlotWidget
         The widget rendering the spectrogram
+    name : str, optional
+        The name of the plugin. (default: "Spectrogram")
 
     Attributes
     ----------
@@ -68,8 +71,9 @@ class SpectrumController(DataController):
     MARGIN_FRACTION = 0.5
     MAX_MARGIN = 30.0
 
-    def __init__(self, extractor: SpectrumExtractor, widget: SpectrogramPlotWidget) -> None:
-        super().__init__("Spectrogram", extractor, widget, overlays="all")
+    def __init__(self, extractor: SpectrumExtractor, widget: SpectrogramPlotWidget, name: str = "Spectrogram") -> None:
+        super().__init__(name, extractor, widget, overlays="all")
+        self._default_settings = extractor.settings
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._signals = _AnalysisSignals()
         self._signals.finished.connect(self._onAnalysisFinished)
@@ -95,7 +99,7 @@ class SpectrumController(DataController):
     def resetConfiguration(self) -> None:
         """Go back to the default analysis, display range and maximum visible duration"""
         self._cancelAnalyses()
-        self._extractor.settings = SpectrogramSettings()
+        self._extractor.settings = self._default_settings
         self._widget.frequency_range = (0.0, self._extractor.settings.max_frequency)
         self._widget.db_range = DEFAULT_DB_RANGE
         self.max_duration = self.DEFAULT_MAX_DURATION
@@ -129,7 +133,7 @@ class SpectrumController(DataController):
             try:
                 self._extractor.extract(start_time, end_time)
             except ValueError as ex:
-                QtWidgets.QMessageBox.warning(None, "Spectrogram configuration", str(ex))
+                QtWidgets.QMessageBox.warning(None, f"{self.name} configuration", str(ex))
                 return
         self.refresh()
 
@@ -307,7 +311,7 @@ class SpectrumController(DataController):
         self._status = QtWidgets.QLabel("")
         self._status.setWordWrap(True)
 
-        self._panel = QtWidgets.QGroupBox("Spectrogram")
+        self._panel = QtWidgets.QGroupBox(self.name)
         layout = QtWidgets.QVBoxLayout(self._panel)
         layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
         layout.addWidget(display_box)
@@ -325,7 +329,8 @@ class SpectrumController(DataController):
         """
         if not self._panelIsAlive():
             return self._extractor.settings
-        return SpectrogramSettings(
+        return dataclasses.replace(
+            self._extractor.settings,
             framelength=self._window_length.value(),
             max_frequency=self._max_frequency.value(),
             frameshift=self._time_step.value(),

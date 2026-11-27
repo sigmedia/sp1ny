@@ -1,0 +1,46 @@
+#+TITLE: Reassigned spectrogram plugin
+#+OPTIONS: toc:nil num:t
+
+Implementation: =_reassigned_power= in [[file:../../spiny/plugins/spectrum/extractor.py]], registered by
+[[file:../../spiny/plugins/spectrum_reassigned/__init__.py]].
+
+The plugin is the [[file:spectrogram.org][Spectrogram plugin]] with another analysis: the same frames, bins, parameters,
+8-bit levels, blocks, threads, reuse of frames when panning and analysis in the background. Only the power of a block is
+computed differently.
+
+* Reassignment
+
+The energy of a cell of the spectrogram is spread by the window. Reassignment (Auger & Flandrin, 1995) moves it to its
+centre of gravity in time and frequency, given by two more spectra of the same frame: with the window h multiplied by the
+time, and with its derivative.
+
+#+begin_example
+t̂ = t + Re(X_th · conj(X_h)) / |X_h|²
+f̂ = f − Im(X_dh · conj(X_h)) / (2π |X_h|²)
+#+end_example
+
+The power |X_h|² of each cell is then added to the cell of the image containing (t̂, f̂), with =np.bincount=. A sine
+becomes a line one bin wide, and an impulse a line one frame wide.
+
+* Blocks
+
+Energy can come from the frames around a block: each block also analyses the frames up to half a window on each side, so
+that a part of the signal gives the same image as the whole analysis. A cell moved further than half a window is dropped,
+as its position is meaningless (|X_h| is then nearly 0).
+
+* Speed
+
+The frequency of a cell comes from the spectra, not from the grid of the FFT, so the FFT is only as long as the window
+(a power of two), not zero-padded as for the usual spectrogram. The three spectra of all the frames of a block are
+computed by one FFT call, in float64 (numpy computes the FFT of such groups of float32 frames much more slowly), and only
+the bins whose energy can land below the top frequency are reassigned.
+
+Measured on a recording of 10 minutes, best of 5 runs:
+
+| Analysis                              | 16 kHz, usual | 16 kHz, reassigned | 44.1 kHz, usual | 44.1 kHz, reassigned |
+|---------------------------------------+---------------+--------------------+-----------------+----------------------|
+| A view of 30 s and its margins        | 55 ms         | 73 ms              | 60 ms           | 95 ms                |
+| A pan of 5 s                          | 7 ms          | 10 ms              | 7 ms            | 11 ms                |
+| The reference, once per file and settings | 0.39 s    | 0.61 s             | 0.45 s          | 0.81 s               |
+
+The references of the last analyses are kept, so going back and forth between the two spectrograms computes nothing.
