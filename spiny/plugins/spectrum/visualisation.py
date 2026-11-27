@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+from pyqtgraph.Qt import QtGui, QtWidgets
 
 from spiny.core import player
 from spiny.gui.widgets import DataWidget
@@ -38,13 +38,6 @@ class SpectrogramPlotWidget(DataWidget):
         self.frequency_range = (0.0, spectrum_extractor.settings.max_frequency)
         self.db_range = DEFAULT_DB_RANGE
 
-        self._message = QtWidgets.QLabel()
-        self._message.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self._message.setWordWrap(True)
-        # The label covers the whole widget: the mouse must still reach the plot, to zoom in
-        self._message.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        QtWidgets.QVBoxLayout(self).addWidget(self._message)
-
     def refresh(self) -> None:
         """Render the current spectrogram of the extractor (if any) with the current display range"""
         spectrogram = self._spectrum_extractor.spectrogram
@@ -60,16 +53,6 @@ class SpectrogramPlotWidget(DataWidget):
                 spectrogram.codes, (db_to_code(self.db_range[0]), db_to_code(self.db_range[1])), transform
             )
         self.setDisplayRange(self.frequency_range, self.db_range)
-
-    def setMessage(self, text: str) -> None:
-        """Show a message over the plot
-
-        Parameters
-        ----------
-        text : str
-            The message, empty to remove it
-        """
-        self._message.setText(text)
 
     def setDisplayRange(self, frequency_range: tuple[float, float], db_range: tuple[float, float]) -> None:
         """Show the given frequency range and map the given level range on the colormap

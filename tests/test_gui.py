@@ -132,6 +132,7 @@ def test_data_widget_renders_only_the_visible_slice(qapp):
     assert rect.left() <= 500 and rect.right() >= 510  # the slice covers the visible range, at the right place
     assert image.qimage.width() <= image.image.shape[0]
 
+    widget.setMaxDuration(1000)  # NOTE: above the maximum visible duration, nothing is shown
     widget.setXRange(0, 1000, padding=0)  # zoom out: the slice grows to the whole data
     QtWidgets.QApplication.processEvents()
     widget.grab()
@@ -2083,16 +2084,25 @@ def test_a_locked_tier_does_not_follow_into_an_overlap(two_locked_tiers):
     assert_no_overlap(controller)
 
 
-def test_max_visible_duration_is_a_general_setting_of_the_spectrograms(window):
+def test_max_visible_duration_applies_to_every_plugin_and_its_overlays(window, overlays):
     from spiny.core import plugin_entry_dict
 
     spectrograms = [plugin_entry_dict[name] for name in ("Spectrogram", "Reassigned spectrogram")]
-    previous = window._plugin_list.currentText()
-    window._plugin_list.setCurrentText("Spectrogram")
-    assert window._max_duration.isEnabled()
+    wav_plot = window._visualisation_area._dock_wav.wav_plot
     window._max_duration.setValue(12)
     assert [controller.max_duration for controller in spectrograms] == [12, 12]
-    window._plugin_list.setCurrentText("Raw DATA")  # it computes the whole signal: the setting does not apply
-    assert not window._max_duration.isEnabled()
+
+    # A plugin which has the data of the whole signal shows it only below the limit, and its overlays with it
+    window._plugin_list.setCurrentText("Spectrogram (Praat)")
+    tick(window, "Formants")
+    widget = window._current_controller.widget
+    wav_plot.setXRange(0.2, 1.4, padding=0)
+    window._max_duration.setValue(1)
+    process_events()
+    assert not widget.isPlotting() and "maximum of 1 s" in widget._message.text()
+    assert not overlays["Formants"].is_active
+    wav_plot.setXRange(0.2, 0.8, padding=0)
+    process_events()
+    assert widget.isPlotting() and widget._message.text() == "" and overlays["Formants"].is_active
+
     window._max_duration.setValue(30)
-    window._plugin_list.setCurrentText(previous)

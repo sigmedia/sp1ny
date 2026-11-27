@@ -339,7 +339,7 @@ class GUIVisu(QtWidgets.QMainWindow):
         general_box_layout.addWidget(QtWidgets.QLabel("Smoothing"), 3, 0)
         general_box_layout.addWidget(self._smoothing_list, 3, 1)
         self._max_duration = LabelledSlider(1, 600, DEFAULT_MAX_DURATION, lambda v: f"{v} s")
-        self._max_duration.setToolTip("The longest visible part for which a spectrogram is computed")
+        self._max_duration.setToolTip("The longest visible part for which the data is shown (and computed)")
         self._max_duration.valueChanged.connect(self.setMaxDuration)
         general_box_layout.addWidget(QtWidgets.QLabel("Max visible duration"), 4, 0)
         general_box_layout.addWidget(self._max_duration, 4, 1)
@@ -428,7 +428,6 @@ class GUIVisu(QtWidgets.QMainWindow):
             return
 
         controller = plugin_entry_dict[current]
-        self._max_duration.setEnabled(hasattr(controller, "setMaxDuration"))  # NOTE: the others compute everything
 
         # The previous plugin is not displayed anymore: free its data (it is re-extracted when selected again)
         if (self._current_controller is not None) and (self._current_controller is not controller):
@@ -458,7 +457,7 @@ class GUIVisu(QtWidgets.QMainWindow):
         self.selectColorMap(self._cmap_list.currentText(), self._inverse_cmap.isChecked())
 
     def setMaxDuration(self, value: int) -> None:
-        """Change the longest visible part for which the plugins which have this setting (the spectrograms) compute
+        """Change the longest visible part for which every plugin shows its data (the spectrograms also compute it)
 
         Parameters
         ----------
@@ -466,8 +465,7 @@ class GUIVisu(QtWidgets.QMainWindow):
             The duration, in seconds
         """
         for controller in plugin_entry_dict.values():
-            if hasattr(controller, "setMaxDuration"):
-                controller.setMaxDuration(value)
+            controller.setMaxDuration(value)
 
     def resetPluginConfiguration(self) -> None:
         """Go back to the default configuration of the current plugin, and to the default general settings"""

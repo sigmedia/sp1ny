@@ -41,8 +41,6 @@ tgt = "*"
 ipapy = "*"
 # Plugins
 praat-parselmouth = { version = "*", optional = true }
-# NOTE: pinned to a commit for reproducibility (and to avoid pulling unreviewed upstream changes)
-wavelet_prosody_toolkit = { git = "https://github.com/asuni/wavelet_prosody_toolkit", rev = "a19fa7c87ff6cd2bb7072b673c8f20bf91aef6d7", optional = true }
 # Dev
 pre-commit = { version = "*", optional = true }
 pytest = { version = "*", optional = true }
@@ -52,7 +50,8 @@ mypy = { version = "*", optional = true }
 spiny = "spiny.main:main"
 
 [tool.poetry.extras]
-plugins = ["praat-parselmouth", "wavelet_prosody_toolkit"]
+# NOTE: the Wavelet plugin uses wavelet_prosody_toolkit if it is installed, see the README
+plugins = ["praat-parselmouth"]
 dev = ["pre-commit", "pytest", "mypy"]
 
 [tool.poetry.urls]

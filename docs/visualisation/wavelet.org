@@ -1,8 +1,10 @@
 #+TITLE: Wavelet plugin
 #+OPTIONS: toc:nil num:t
 
-Implementation: [[file:../../spiny/plugins/wavelet/extractor.py]], which relies on the optional
-=wavelet_prosody_toolkit=.
+Implementation: [[file:../../spiny/plugins/wavelet/extractor.py]], which uses =wavelet_prosody_toolkit= if it is
+installed: the plugin is listed only if the toolkit and its =prosody_tools= subpackage can be imported (its version
+1.1.0 does not ship the subpackage), and imports them when it first computes the transform. The log says why the
+plugin is missing.
 
 The plugin shows the continuous wavelet transform of a prosodic contour, on frames of 5 ms:
 

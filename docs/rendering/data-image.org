@@ -25,6 +25,12 @@ otherwise      new slice = [f0 − w/2, f1 + w/2)
 A small pan needs nothing, and a zoom-in does not keep rendering a slice much larger than the view. A plugin which is not
 displayed anymore frees its data; it is extracted again when it is selected again.
 
+* The longest visible part
+
+Above the maximum visible duration (the general group of the data tab, 30 s by default), the widget shows nothing but a
+message, and tells that it is not plotting (=isPlotting=): the overlays disappear with it. The data is kept, so zooming
+in shows it again at once. The spectrograms, which only analyse the visible part, also stop analysing above it.
+
 * Levels
 
 When a plugin gives no levels (raw coefficients), they are estimated once from at most one million values, so that they

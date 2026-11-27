@@ -484,3 +484,24 @@ def test_cheaper_reference_of_the_reassigned_spectrogram_only_analyses_a_part(mo
     monkeypatch.setattr(extractor, "MAX_REFERENCE_BLOCKS", 100)
     monkeypatch.setattr(extractor, "_maxima", {})
     assert quiet_maximum("cheaper") == quiet_maximum("exact")  # every block: the same reference
+
+
+@pytest.mark.parametrize(
+    "hidden, message",
+    [
+        ("wavelet_prosody_toolkit", "wavelet_prosody_toolkit is not installed"),
+        ("wavelet_prosody_toolkit.prosody_tools", "without its prosody_tools subpackage"),
+    ],
+)
+def test_wavelet_plugin_explains_a_missing_toolkit(hidden, message):
+    import subprocess
+    import sys
+
+    # NOTE: in another process, where the toolkit (or its prosody_tools) cannot be found
+    code = (
+        "import importlib.util as util; find = util.find_spec; "
+        f"util.find_spec = lambda name, *args: None if name == {hidden!r} else find(name, *args); "
+        "import spiny.plugins.wavelet"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode != 0 and "ModuleNotFoundError" in result.stderr and message in result.stderr

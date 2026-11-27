@@ -22,6 +22,13 @@ To install Sp1NY, simply clone the repository and use pip:
 pip install -e .
 ```
 
+The optional plugins use their package if it is installed, and are not listed otherwise (the log says why):
+
+- *Spectrogram (Praat)*: `pip install praat-parselmouth` (or `pip install -e ".[plugins]"`);
+- *Wavelet*: [wavelet_prosody_toolkit](https://github.com/asuni/wavelet_prosody_toolkit), from its repository. Its
+  version 1.1.0 does not ship its `prosody_tools` subpackage, which the plugin needs: install a later version, or
+  install it in editable mode (`pip install -e <clone of the toolkit>`).
+
 ## Running examples
 
 ### Basic

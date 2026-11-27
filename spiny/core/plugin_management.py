@@ -9,8 +9,8 @@ import pyqtgraph as pg
 from pyqtgraph.dockarea import Dock
 from pyqtgraph.Qt import QtWidgets
 
-#: The longest visible part, in seconds, for which the plugins analysing only the visible part (the spectrograms)
-#: compute something, by default: it is set for all of them in the general group of the data tab
+#: The longest visible part, in seconds, for which the plugins show their data (and the spectrograms compute it), by
+#: default: it is set for all of them in the general group of the data tab
 DEFAULT_MAX_DURATION = 30
 
 
@@ -68,6 +68,18 @@ class DataController:
 
     def resetConfiguration(self) -> None:
         """Go back to the default configuration (the control panel is built again afterwards)"""
+
+    def setMaxDuration(self, duration: int) -> None:
+        """Change the longest visible range for which the data is shown (see DataWidget.setMaxDuration)
+
+        Parameters
+        ----------
+        duration : int
+            The duration, in seconds
+        """
+        set_max_duration = getattr(self._widget, "setMaxDuration", None)
+        if set_max_duration is not None:
+            set_max_duration(duration)
 
     def setWavPlot(self, wav_plot: pg.PlotWidget) -> None:
         """Define the waveform plot the data plot is linked to (x axis)

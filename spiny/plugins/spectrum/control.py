@@ -342,6 +342,7 @@ class SpectrumController(DataController):
             The new maximum, in seconds
         """
         self.max_duration = value
+        super().setMaxDuration(value)
         self._scheduleAnalysis()
 
     def _onMinFrequencyChanged(self, value: int) -> None:

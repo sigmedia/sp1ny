@@ -5,8 +5,8 @@ Implementation: [[file:../../spiny/core/overlay.py]].
 
 An overlay draws over the plot of a visualisation plugin. A visualisation plugin declares what it supports
 (=DataController.overlays=), which needs a y axis in Hz; both spectrograms support all the overlays. Overlays are only drawn
-and computed when the visualisation shows something (=DataWidget.isPlotting=): they disappear with a spectrogram hidden
-because the view is too long.
+and computed when the visualisation shows something (=DataWidget.isPlotting=): they disappear with the data of a plugin
+hidden because the view is longer than the maximum visible duration.
 
 * Tracks by chunks
 

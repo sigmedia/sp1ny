@@ -11,6 +11,7 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from spiny.core.plugin_management import DEFAULT_MAX_DURATION
 from spiny.gui.colormaps import Ticks
 from spiny.gui.items import PlayheadLine, SelectablePlotItem
 
@@ -201,6 +202,9 @@ class DataWidget(pg.GraphicsLayoutWidget):
     slice (a view on the data, never a copy) covers the visible range plus a margin, and is updated
     when the visible range changes.
 
+    When the visible range is longer than the maximum duration (see `setMaxDuration`), nothing is shown but a message,
+    and the widget is not plotting: the overlays disappear with the data. The data is kept: zooming in shows it again.
+
     Parameters
     ----------
     parent : QtWidgets.QWidget, optional
@@ -240,6 +244,8 @@ class DataWidget(pg.GraphicsLayoutWidget):
 
         # Full data and how it is placed (see setImageData)
         self._data: np.ndarray | None = None
+        self._max_duration: float = DEFAULT_MAX_DURATION
+        self._too_long = False  # True while the visible range is longer than the maximum duration
         self._data_transform = QtGui.QTransform()
         self._slice = (0, 0)
         self._plotItem.getViewBox().sigXRangeChanged.connect(self._updateVisibleSlice)
@@ -255,6 +261,13 @@ class DataWidget(pg.GraphicsLayoutWidget):
 
         self.nextRow()
         self.addItem(self._plotItem)
+
+        self._message = QtWidgets.QLabel()
+        self._message.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self._message.setWordWrap(True)
+        # The label covers the whole widget: the mouse must still reach the plot, to zoom in
+        self._message.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        QtWidgets.QVBoxLayout(self).addWidget(self._message)
 
         for m in [
             "addItem",
@@ -316,6 +329,27 @@ class DataWidget(pg.GraphicsLayoutWidget):
             minYRange=0,
             maxYRange=y_max - y_min,
         )
+
+    def setMessage(self, text: str) -> None:
+        """Show a message over the plot
+
+        Parameters
+        ----------
+        text : str
+            The message, empty to remove it
+        """
+        self._message.setText(text)
+
+    def setMaxDuration(self, duration: float) -> None:
+        """Change the longest visible range for which the data is shown
+
+        Parameters
+        ----------
+        duration : float
+            The duration, in seconds
+        """
+        self._max_duration = duration
+        self._updateVisibleSlice()
 
     def setLevels(self, levels: tuple[float, float]) -> None:
         """Change the values mapped to the ends of the colormap, without touching the data
@@ -390,7 +424,7 @@ class DataWidget(pg.GraphicsLayoutWidget):
         self._slice = (0, 0)
         self._histItem.setLevels(*levels)
         self._updateVisibleSlice()
-        if not was_plotting:
+        if not was_plotting and self.isPlotting():
             self.plottingChanged.emit()
 
     @staticmethod
@@ -446,6 +480,23 @@ class DataWidget(pg.GraphicsLayoutWidget):
         if self._data is None:
             return
 
+        was_plotting, was_too_long = self.isPlotting(), self._too_long
+        (x_min, x_max), _ = self._plotItem.getViewBox().viewRange()
+        self._too_long = x_max - x_min > self._max_duration
+        if self._too_long:
+            self._imageItem.clear()
+            self._slice = (0, 0)
+            self.setMessage(
+                f"The visible part lasts {x_max - x_min:.1f} s, more than the maximum of {self._max_duration:g} s.\n"
+                "Zoom in to see the data, or raise the maximum in the general group above."
+            )
+        elif was_too_long:
+            self.setMessage("")  # NOTE: only the message of the widget: a plugin can show its own
+        if self.isPlotting() != was_plotting:
+            self.plottingChanged.emit()
+        if self._too_long:
+            return
+
         nb_frames = self._data.shape[0]
         first, last = self._visibleFrames()
         first, last = max(int(np.floor(first)), 0), min(int(np.ceil(last)) + 1, nb_frames)
@@ -482,4 +533,4 @@ class DataWidget(pg.GraphicsLayoutWidget):
         bool
             True if it does
         """
-        return self._data is not None
+        return self._data is not None and not self._too_long

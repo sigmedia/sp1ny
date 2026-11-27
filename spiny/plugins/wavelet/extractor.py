@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
-from wavelet_prosody_toolkit.prosody_tools import cwt_utils, energy_processing, f0_processing, misc, smooth_and_interp
 
 from spiny.core import player
 
@@ -98,6 +97,15 @@ class WaveletExtractor:
         np.ndarray
             The transform, see the `wavelet` attribute
         """
+        # NOTE: imported on first use only, the toolkit is optional (see the package of the plugin)
+        from wavelet_prosody_toolkit.prosody_tools import (
+            cwt_utils,
+            energy_processing,
+            f0_processing,
+            misc,
+            smooth_and_interp,
+        )
+
         settings = self.settings
         signal, rate = player.signal[:, 0], player.sampling_rate
         energy = energy_processing.extract_energy(signal, rate, 200, 5000, "rms")
