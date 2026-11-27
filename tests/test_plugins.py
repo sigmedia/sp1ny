@@ -422,6 +422,11 @@ def energy(codes):
     return 10 ** ((codes.astype(float) * 80 / 255 - 80) / 10)
 
 
+def in_two_cells(profile):
+    """The share of a profile in its two neighbouring cells which have the most (a point is shared between them)"""
+    return (profile[:-1] + profile[1:]).max() / profile.sum()
+
+
 @pytest.mark.core
 @pytest.mark.parametrize("rate", [16000, 44100])  # NOTE: the analysed signal is decimated at 44.1 kHz
 @pytest.mark.parametrize("reassigned", [False, True])
@@ -433,16 +438,15 @@ def test_reassignment_moves_the_energy_to_the_time_and_frequency_of_the_signal(r
     per_bin = energy(spectrogram.codes).sum(axis=0)
     bin_width = spectrogram.top_frequency / spectrogram.codes.shape[1]
     assert per_bin.argmax() == int(1240 // bin_width)
-    in_peak = per_bin.max() / per_bin.sum()
-    assert in_peak > 0.99 if reassigned else in_peak < 0.9
+    assert in_two_cells(per_bin) > 0.99 if reassigned else in_two_cells(per_bin) < 0.6
 
     impulse = np.zeros(rate, dtype=np.float32)
     impulse[round(0.5003 * rate)] = 1.0
     spectrogram = compute_spectrogram(impulse, rate, SpectrogramSettings(reassigned=reassigned))
     per_frame = energy(spectrogram.codes).sum(axis=1)
     assert spectrogram.start_time + per_frame.argmax() * spectrogram.frame_duration == pytest.approx(0.5, abs=1e-9)
-    in_peak = per_frame.max() / per_frame.sum()
-    assert in_peak > 0.99 if reassigned else in_peak < 0.9
+    if reassigned:  # NOTE: the usual spectrogram of an impulse fits in two frames too, with a 5 ms window
+        assert in_two_cells(per_frame) > 0.99
 
 
 def test_reassigned_plugin_keeps_its_analysis_through_the_panel_and_the_reset(player):

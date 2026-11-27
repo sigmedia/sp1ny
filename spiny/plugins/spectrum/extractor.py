@@ -221,6 +221,10 @@ def _window_values(shape: str, nb_samples: int, width: float) -> np.ndarray:
 #: The largest number of frames or frequency bins per width of the window, as Praat limits them
 MAX_OVERSAMPLING = 8
 
+#: The FFT bins of the reassigned spectrogram per frequency bin of the image (at least): with fewer, the cells which are
+#: not moved in frequency leave empty bins between them
+POINTS_PER_BIN = 1
+
 #: The largest number of blocks the "cheaper" reference of a reassigned spectrogram analyses (spread over the signal)
 MAX_REFERENCE_BLOCKS = 256
 
@@ -328,12 +332,12 @@ def _reassigned_power(
     gaussian_rate = 96.0 / physical_width**2 if shape == "gaussian" else None
     # NOTE: float64, as numpy computes the FFT of float32 frames by groups of windows much more slowly
     windows = np.stack([window, lags * window] + ([] if gaussian_rate else [np.gradient(window) / step]))
-    n_fft = _fast_fft_length(nb_window)
+    n_fft = _fast_fft_length(max(nb_window, math.ceil(POINTS_PER_BIN / (step * frequency_step))))
     nb_fft_bins = min(n_fft // 2 + 1, math.ceil(reach * step * n_fft) + 1)
     fft_frequencies = np.arange(nb_fft_bins) / (step * n_fft)
     scale = 1.0 / float(np.sum(window**2))
     max_shift = 0.5 * physical_width
-    margin = math.ceil(max_shift / time_step)
+    margin = math.ceil(max_shift / time_step) + 1  # NOTE: a point is shared with the next frame too
     origin = first_time - 0.5 * time_step
     # NOTE: the buffers of the FFT are reused by each thread: allocating megabytes for every block costs page faults
     buffers = threading.local()
@@ -394,7 +398,7 @@ def _reassigned_power(
         spectrum = spectra[:, 0]
         power = spectrum.real**2 + spectrum.imag**2
         cross = spectra[:, 1] * spectrum.conj()
-        count = (last - first) * nb_bins
+        nb_rows = last - first
         with np.errstate(divide="ignore", invalid="ignore"):  # NOTE: a cell without power gets NaN, rejected below
             inverse = 1.0 / power
             time_shift = cross.real * inverse
@@ -404,22 +408,34 @@ def _reassigned_power(
             else:
                 frequency_shift = (spectra[:, 2] * spectrum.conj()).imag * inverse
                 frequency_shift /= 2 * np.pi
-            # NOTE: int(x + 1) - 1 is floor(x) above -1, and stays negative below: those cells are rejected anyway
-            row_positions = time_shift + (frame_centres[:, None] - origin - (first - 1) * time_step)
-            row_positions *= 1.0 / time_step
-            rows = row_positions.astype(np.intp) - 1
-            column_positions = (fft_frequencies + frequency_step) - frequency_shift
-            column_positions *= 1.0 / frequency_step
-            columns = column_positions.astype(np.intp) - 1
             valid = np.abs(time_shift) <= max_shift
-        # A negative index is a huge unsigned one: one comparison checks both ends
-        valid &= rows.view(np.uintp) < last - first
-        valid &= columns.view(np.uintp) < nb_bins
-        rows *= nb_bins
-        rows += columns
-        cells = np.where(valid, rows, count)  # NOTE: the rejected cells go to an extra cell, dropped
-        moved = np.bincount(cells.ravel(), weights=power.ravel(), minlength=count + 1)[:count]
-        return moved.reshape(last - first, nb_bins) * scale
+        # The positions of the points, in cells from the centre of the first cell of the block. A point outside the
+        # block (or rejected) is clamped into a border of 2 cells around it, which is cut at the end: no check per point
+        row_positions = np.where(valid, time_shift + (frame_centres[:, None] - origin), -2 * time_step)
+        row_positions *= 1.0 / time_step
+        row_positions -= first + 0.5
+        np.clip(row_positions, -2.0, nb_rows + 1.0, out=row_positions)
+        column_positions = np.where(valid, fft_frequencies - frequency_shift, -2 * frequency_step)
+        column_positions *= 1.0 / frequency_step
+        column_positions -= 0.5
+        np.clip(column_positions, -2.0, nb_bins + 1.0, out=column_positions)
+        rows, columns = np.floor(row_positions), np.floor(column_positions)
+        row_fraction, column_fraction = (row_positions - rows).ravel(), (column_positions - columns).ravel()
+
+        # Each point is shared between the 4 cells around it, as far as it is close to their centres: a line which is
+        # between two cells fills both, instead of jumping from one to the other
+        width = nb_bins + 5
+        corner = ((rows + 2) * width + (columns + 2)).astype(np.intp).ravel()
+        low, high = (power.ravel() * (1.0 - row_fraction), power.ravel() * row_fraction)
+        n = corner.shape[0]
+        cells, weights = np.empty(4 * n, dtype=np.intp), np.empty(4 * n)
+        left = 1.0 - column_fraction
+        corners = ((0, low, left), (1, low, column_fraction), (width, high, left), (width + 1, high, column_fraction))
+        for k, (offset, row_weight, column_weight) in enumerate(corners):
+            np.add(corner, offset, out=cells[k * n : (k + 1) * n])
+            np.multiply(row_weight, column_weight, out=weights[k * n : (k + 1) * n])
+        grid = np.bincount(cells, weights=weights, minlength=(nb_rows + 5) * width).reshape(nb_rows + 5, width)
+        return grid[2 : 2 + nb_rows, 2 : 2 + nb_bins] * scale
 
     return compute_power
 

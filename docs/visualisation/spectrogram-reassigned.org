@@ -19,8 +19,13 @@ t̂ = t + Re(X_th · conj(X_h)) / |X_h|²
 f̂ = f − Im(X_dh · conj(X_h)) / (2π |X_h|²)
 #+end_example
 
-The power |X_h|² of each cell is then added to the cell of the image containing (t̂, f̂), with =np.bincount=. A sine
-becomes a line one bin wide, and an impulse a line one frame wide.
+The power |X_h|² of each FFT cell is then shared between the 4 cells of the image around (t̂, f̂), as far as it is close
+to their centres (bilinear), with =np.bincount=. Putting it all in the cell containing (t̂, f̂) makes lines jump between
+two cells: a harmonic near the boundary of two frames fills one, then the other, and the image alternates between
+values and nothing. A sine becomes a line at most two bins wide, and an impulse a line at most two frames wide.
+
+There is at least one FFT bin per frequency bin of the image (zero-padding when the window is short): otherwise the
+energy which is not moved in frequency (noise, impulses) leaves empty bins between the FFT bins.
 
 * Blocks
 
@@ -32,8 +37,8 @@ as its position is meaningless (|X_h| is then nearly 0).
 
 The frequency of a cell comes from the spectra, not from the grid of the FFT. So:
 
-- the FFT is only as long as the window, rounded up to a length whose factors are 2, 3 and 5 (fast), instead of the
-  zero-padded FFT of the usual spectrogram;
+- the FFT is as long as the window, or as long as one FFT bin per bin of the image needs, rounded up to a length whose
+  factors are 2, 3 and 5 (fast);
 - when the sampling rate is well above twice the highest frequency which can land in the image (the top frequency and
   the bandwidth of the window), each block first band-limits and decimates the part of the signal it reads, with one
   FFT: flat up to that frequency, then a raised cosine. At 44.1 kHz and 5 kHz, the frames are 3 times shorter. Each
@@ -42,21 +47,23 @@ The frequency of a cell comes from the spectra, not from the grid of the FFT. So
   frequency come from the same product X_th · conj(X_h), and each frame needs two FFTs instead of three;
 - the windowed frames are written directly into the buffer of the FFT, through a sliding view of the signal, and each
   thread reuses its buffers: allocating megabytes for every block costs page faults;
-- the cells are reassigned with integer arithmetic, and the rejected ones are sent to an extra cell of =np.bincount=
-  instead of being selected.
+- the points are clamped into a border of 2 cells around the block, cut at the end, so that sharing them between 4
+  cells needs no check per point and a single =np.bincount=.
 
 numpy computes the FFT of float32 frames 3 times more slowly than of float64 ones here, so the frames are float64.
 Blocks stay at 128 frames: larger ones fall out of the processor cache, and more than 4 threads do not help.
 
-Measured on a recording of 10 minutes, a view of 30 s and its margins (60 s analysed), best of 3 runs:
+The reassigned spectrogram costs 1 to 5 times the usual one, for a view of 30 s and its margins (60 s analysed) of a
+recording of 10 minutes, best of 3 runs (the machine was loaded: the ratios matter, not the durations):
 
-| Window | 16 kHz, usual | 16 kHz, reassigned | 44.1 kHz, usual | 44.1 kHz, reassigned |
-|--------+---------------+--------------------+-----------------+----------------------|
-| 5 ms   | 56 ms         | 72 ms              | 59 ms           | 106 ms               |
-| 10 ms  | 91 ms         | 111 ms             | 119 ms          | 118 ms               |
-| 20 ms  | 94 ms         | 169 ms             | 262 ms          | 208 ms               |
-| 30 ms  | 111 ms        | 219 ms             | 273 ms          | 257 ms               |
-| 50 ms  | 124 ms        | 210 ms             | 352 ms          | 204 ms               |
+| Window | 16 kHz | 44.1 kHz |
+|--------+--------+----------|
+| 5 ms   | ×2.3   | ×4.9     |
+| 10 ms  | ×3.5   | ×2.4     |
+| 30 ms  | ×3.2   | ×1.9     |
+| 50 ms  | ×2.4   | ×1.0     |
+
+Short windows at 44.1 kHz cost the most: the zero-padding gives 5 times more points than the window alone.
 
 * The reference
 
