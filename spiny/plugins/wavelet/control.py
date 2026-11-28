@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets, isQObjectAlive
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
 from spiny.annotations import get_controller as get_annotation_controller
-from spiny.core import DataController
+from spiny.core import player
+from spiny.core.visible_part import VisiblePartController
 from spiny.gui.helpers.widgets import LabelledSlider
 
-from .extractor import WaveletExtractor, WaveletSettings
+from .extractor import WaveletExtractor, WaveletSettings, WaveletSlice, compute_wavelet
 from .visualisation import WaveletPlotWidget
 
 
-class WaveletController(DataController):
-    """Controller of the "Wavelet" plugin: its panel sets the contour analysed, applied by the "Extract" button
+class WaveletController(VisiblePartController):
+    """Controller of the "Wavelet" plugin: only the visible part of the signal is analysed, as its panel changes
+
+    See VisiblePartController: a change of the panel or of the view starts a new analysis in the background. The
+    margin around the view is small, as the analysis of the contour takes about 0.1 s per second of signal.
 
     Parameters
     ----------
@@ -25,24 +29,50 @@ class WaveletController(DataController):
 
     _extractor: WaveletExtractor
 
+    MARGIN_FRACTION = 0.1
+    MAX_MARGIN = 5.0
+
     def __init__(self, extractor: WaveletExtractor, widget: WaveletPlotWidget) -> None:
         super().__init__("Wavelet", extractor, widget)
-        self._panel: QtWidgets.QWidget | None = None
         get_annotation_controller().list_registered_modules.add(self._onTiersChanged)
 
-    def resetConfiguration(self) -> None:
-        """Go back to the default parameters"""
-        self._extractor.resetParameters()
+    def _compute(
+        self, settings: WaveletSettings, start_time: float, end_time: float, previous: WaveletSlice | None
+    ) -> WaveletSlice:
+        """Compute the transform of a part of the loaded signal (in the background thread)
 
-    def extract(self) -> None:
-        """Apply the values of the panel, then compute and render the transform (an invalid value is reported)"""
-        if self._hasPanel():
-            try:
-                self._extractor.settings = self._readSettings()
-            except ValueError as ex:
-                QtWidgets.QMessageBox.warning(None, "Wavelet configuration", str(ex))
-                return
-        super().extract()
+        Parameters
+        ----------
+        settings : WaveletSettings
+            The parameters of the contour
+        start_time : float
+            The start of the part, in seconds
+        end_time : float
+            The end of the part, in seconds
+        previous : WaveletSlice or None
+            Unused: the contour is normalized over the part, nothing can be reused
+
+        Returns
+        -------
+        WaveletSlice
+            The transform
+        """
+        return compute_wavelet(player.signal[:, 0], player.sampling_rate, settings, start_time, end_time)
+
+    def _panelSettings(self) -> WaveletSettings:
+        """Read the parameters in the panel (the current ones if the panel does not exist)
+
+        Returns
+        -------
+        WaveletSettings
+            The parameters
+
+        Raises
+        ------
+        ValueError
+            if a value is missing or inconsistent
+        """
+        return self._readSettings() if self._panelIsAlive() else self._extractor.settings
 
     def _readSettings(self) -> WaveletSettings:
         """Read the parameters in the panel
@@ -91,11 +121,9 @@ class WaveletController(DataController):
         box_layout.addWidget(self._createCombinationBox(settings))
         box_layout.addWidget(self._createDurationBox())
         box_layout.addWidget(self._createTierBox())
-
-        extract_button = QtWidgets.QPushButton("Extract")
-        extract_button.clicked.connect(self.extract)
-        extract_button.setAutoDefault(False)
-        box_layout.addWidget(extract_button)
+        self._status = QtWidgets.QLabel("")
+        self._status.setWordWrap(True)
+        box_layout.addWidget(self._status)
 
         configuration_widget = QtWidgets.QWidget()
         configuration_widget.setLayout(box_layout)
@@ -111,16 +139,6 @@ class WaveletController(DataController):
         self._panel.setLayout(main_layout)
         panel.addWidget(self._panel)
         self._fillTierLists()
-
-    def _hasPanel(self) -> bool:
-        """Tell if the control panel exists: it is destroyed when another plugin is selected
-
-        Returns
-        -------
-        bool
-            True if it exists
-        """
-        return self._panel is not None and isQObjectAlive(self._panel)
 
     def _createF0Box(self, settings: WaveletSettings) -> QtWidgets.QGroupBox:
         """Create the controls of the F0 range and of the voicing threshold
@@ -145,6 +163,10 @@ class WaveletController(DataController):
         self._min_f0 = field(settings.min_f0, "min F0 (Hz)")
         self._max_f0 = field(settings.max_f0, "max F0 (Hz)")
         self._voicing = LabelledSlider(0, 100, int(settings.voicing))
+        # NOTE: a field is applied when its edition ends, not at each key: each change starts an analysis
+        for line_edit in (self._min_f0, self._max_f0):
+            line_edit.editingFinished.connect(self._scheduleAnalysis)
+        self._voicing.valueChanged.connect(self._scheduleAnalysis)
 
         layout = QtWidgets.QFormLayout()
         layout.addRow("Min F0 (Hz)", self._min_f0)
@@ -176,6 +198,8 @@ class WaveletController(DataController):
 
         self._weight_f0 = field(settings.weight_f0)
         self._weight_energy = field(settings.weight_energy)
+        for line_edit in (self._weight_f0, self._weight_energy):
+            line_edit.editingFinished.connect(self._scheduleAnalysis)
         duration = QtWidgets.QLineEdit("0.0")
         duration.setEnabled(False)
         duration.setToolTip("The duration signal is not implemented yet")
@@ -206,6 +230,7 @@ class WaveletController(DataController):
         group_box = QtWidgets.QGroupBox("Feature Combination Method")
         total = QtWidgets.QRadioButton("sum")
         self._product = QtWidgets.QRadioButton("product")
+        self._product.toggled.connect(self._scheduleAnalysis)
         total.setChecked(settings.combination == "sum")
         self._product.setChecked(settings.combination == "product")
 
@@ -270,5 +295,5 @@ class WaveletController(DataController):
 
     def _onTiersChanged(self) -> None:
         """Follow the annotation tiers, while the panel exists"""
-        if self._hasPanel():
+        if self._panelIsAlive():
             self._fillTierLists()

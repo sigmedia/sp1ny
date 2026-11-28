@@ -20,4 +20,9 @@ The plugin shows the continuous wavelet transform of a prosodic contour, on fram
 4. *Detrending* (=remove_bias=, 800) and normalization.
 5. *Wavelet transform*: Mexican hat, period 3, first frequency 32, 34 scales spaced by 0.25. The real part is displayed.
 
-The analysis covers the whole signal and runs when the plugin is selected or "Extract" is pressed.
+Only the visible part is analysed, with a margin of 10 % of the view on each side (5 s at most), as the analysis takes
+about 0.1 s per second of signal (mostly the F0 tracker of the toolkit). It is computed again in the background, after a
+short delay, when the view leaves what is computed or when a value of the panel changes: a field when its edition ends,
+a slider or a choice at once. There is no button to press. The contour is normalized over the analysed part, so its
+colours depend on the view. A part which cannot be analysed (without any voiced frame, for instance) is reported in the
+panel and over the plot.

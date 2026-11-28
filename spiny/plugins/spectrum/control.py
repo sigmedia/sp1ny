@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import dataclasses
-from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtWidgets, isQObjectAlive
+from pyqtgraph.Qt import QtCore, QtWidgets
 
-from spiny.core import DEFAULT_MAX_DURATION, DataController, player
+from spiny.core import player
+from spiny.core.visible_part import VisiblePartController
 from spiny.gui.helpers.widgets import LabelledSlider
 
 from .extractor import (
@@ -17,6 +16,7 @@ from .extractor import (
     DEFAULT_DB_RANGE,
     WINDOW_SHAPES,
     SpectrogramSettings,
+    SpectrogramSlice,
     SpectrumExtractor,
     compute_spectrogram,
 )
@@ -25,28 +25,12 @@ if TYPE_CHECKING:
     from .visualisation import SpectrogramPlotWidget
 
 
-class _AnalysisSignals(QtCore.QObject):
-    """Carries the end of a background analysis to the GUI thread
-
-    A signal emitted from a worker thread is delivered (queued) in the thread of the receiver, so the
-    result is always handled by the GUI thread.
-    """
-
-    finished = QtCore.Signal(object)
-
-
-class SpectrumController(DataController):
+class SpectrumController(VisiblePartController):
     """Controller of a spectrogram plugin: only the visible part of the signal is analysed, live
 
     - The display settings (frequency range, maximum level, dynamic range) are applied instantly.
-    - A change of the visible range or of an analysis setting (window, window length, time step) starts
-      a new analysis in a background thread: the current spectrogram stays visible until the new one is
-      ready, and an analysis asked for in the meantime waits for it, so the view keeps being updated during
-      a drag. Each analysis also covers a margin around the view, and only computes the frames it does not
-      have yet. Nothing is computed if the current spectrogram covers the view and half of its margin.
-    - When the visible range is longer than `max_duration` (set by the general group of the data tab, see
-      `setMaxDuration`), nothing is computed: the spectrogram is freed
-      and a message is shown instead, until the user zooms in.
+    - A change of the visible range or of an analysis setting (window, window length, time step) starts a new analysis
+      in the background (see VisiblePartController), which only computes the frames it does not have yet.
 
     Parameters
     ----------
@@ -56,196 +40,56 @@ class SpectrumController(DataController):
         The widget rendering the spectrogram
     name : str, optional
         The name of the plugin. (default: "Spectrogram")
-
-    Attributes
-    ----------
-    max_duration : int
-        The longest visible range for which a spectrogram is computed, in seconds
     """
 
-    #: Delay between a change of the view or of a setting and the analysis: gathers one burst of mouse events
-    ANALYSIS_DELAY_MS = 30
-
-    #: The part computed on each side of the view, as a fraction of its width and in seconds at most
-    MARGIN_FRACTION = 0.5
-    MAX_MARGIN = 30.0
+    _extractor: SpectrumExtractor
 
     def __init__(self, extractor: SpectrumExtractor, widget: SpectrogramPlotWidget, name: str = "Spectrogram") -> None:
         super().__init__(name, extractor, widget, overlays="all")
-        self._default_settings = extractor.settings
-        self._executor = ThreadPoolExecutor(max_workers=1)
-        self._signals = _AnalysisSignals()
-        self._signals.finished.connect(self._onAnalysisFinished)
-
-        # NOTE: not restarted by a change: during a drag, the view must keep being updated
-        self._analysis_timer = QtCore.QTimer()
-        self._analysis_timer.setSingleShot(True)
-        self._analysis_timer.setInterval(self.ANALYSIS_DELAY_MS)
-        self._analysis_timer.timeout.connect(self._requestAnalysis)
-
-        self.max_duration = DEFAULT_MAX_DURATION
-        self._active = False  # True while the plugin is displayed
-        self._wav_plot = None
-        self._generation = 0  # incremented by every new analysis: only the latest one is shown
-        self._running = False
-        self._pending: tuple[SpectrogramSettings, float, float] | None = None  # requested during another analysis
-        self._panel: QtWidgets.QWidget | None = None
-
-    ###########################################################################
-    # Analysis
-    ###########################################################################
 
     def resetConfiguration(self) -> None:
         """Go back to the default analysis and display range"""
-        self._cancelAnalyses()
-        self._extractor.settings = self._default_settings
+        super().resetConfiguration()
         self._widget.frequency_range = (0.0, self._extractor.settings.max_frequency)
         self._widget.db_range = DEFAULT_DB_RANGE
 
-    def setWavPlot(self, wav_plot: pg.PlotWidget) -> None:
-        """Define the waveform plot: it gives the time axis, so its visible range is the one to analyse
+    def _previousResult(self, settings: SpectrogramSettings) -> SpectrogramSlice | None:
+        """Give the current spectrogram if it has the same settings: its frames are not computed again
 
         Parameters
         ----------
-        wav_plot : pg.PlotWidget
-            The waveform plot
-        """
-        if wav_plot is not self._wav_plot:  # this method is called every time the plugin is selected
-            wav_plot.getViewBox().sigXRangeChanged.connect(self._scheduleAnalysis)
-        super().setWavPlot(wav_plot)
-
-    def extract(self) -> None:
-        """Show the spectrogram of the visible range now (blocking), with the settings of the panel
-
-        Used when the plugin is selected or a new signal is loaded. Inconsistent settings are reported in
-        a message box.
-        """
-        self._active = True
-        self._cancelAnalyses()
-        self._extractor.settings = self._panelSettings()
-        start_time, end_time = self._visibleRange()
-        if end_time - start_time > self.max_duration:
-            self._hideSpectrogram(end_time - start_time)
-        else:
-            self._widget.setMessage("")
-            try:
-                self._extractor.extract(start_time, end_time)
-            except ValueError as ex:
-                QtWidgets.QMessageBox.warning(None, f"{self.name} configuration", str(ex))
-                return
-        self.refresh()
-
-    def release(self) -> None:
-        """Free the spectrogram and drop the background analyses (the plugin is not displayed anymore)"""
-        self._active = False
-        self._analysis_timer.stop()
-        self._cancelAnalyses()
-        super().release()
-
-    def _visibleRange(self) -> tuple[float, float]:
-        """Return the part of the signal which is visible
+        settings : SpectrogramSettings
+            The settings of the next analysis
 
         Returns
         -------
-        tuple(float, float)
-            The (start, end) times, in seconds
+        SpectrogramSlice or None
+            The spectrogram to reuse
         """
-        (start_time, end_time), _ = self._wav_plot.getViewBox().viewRange()
-        return max(start_time, 0.0), min(end_time, player.duration)
+        return self._extractor.spectrogram if settings == self._extractor.settings else None
 
-    def _cancelAnalyses(self) -> None:
-        """Make the analysis in progress outdated and forget the one waiting"""
-        self._generation += 1
-        self._pending = None
-
-    def _hideSpectrogram(self, visible_duration: float) -> None:
-        """Free the spectrogram and explain why it is not shown
+    def _compute(
+        self, settings: SpectrogramSettings, start_time: float, end_time: float, previous: SpectrogramSlice | None
+    ) -> SpectrogramSlice:
+        """Compute the spectrogram of a part of the loaded signal (in the background thread)
 
         Parameters
         ----------
-        visible_duration : float
-            The duration of the visible range, in seconds
+        settings : SpectrogramSettings
+            The analysis settings
+        start_time : float
+            The start of the part, in seconds
+        end_time : float
+            The end of the part, in seconds
+        previous : SpectrogramSlice or None
+            The spectrogram whose frames are reused
+
+        Returns
+        -------
+        SpectrogramSlice
+            The spectrogram
         """
-        super().release()
-        self._widget.setMessage(
-            f"The visible part lasts {visible_duration:.1f} s, more than the maximum of {self.max_duration} s.\n"
-            "Zoom in to see the spectrogram, or raise the maximum in the general group above."
-        )
-
-    def _scheduleAnalysis(self, *args: Any) -> None:
-        """Start the delay before the next analysis, if it is not running already
-
-        Parameters
-        ----------
-        args : list
-            The arguments of the signal triggering the update (unused)
-        """
-        if self._active and not self._analysis_timer.isActive():
-            self._analysis_timer.start()
-
-    def _requestAnalysis(self) -> None:
-        """Bring the spectrogram up to date with the visible range and the panel, in the background
-
-        If an analysis is already running, the request waits for it to finish (only the latest request
-        is kept).
-        """
-        start_time, end_time = self._visibleRange()
-        if end_time - start_time > self.max_duration:
-            self._cancelAnalyses()
-            self._hideSpectrogram(end_time - start_time)
-            return
-
-        self._widget.setMessage("")
-        settings = self._panelSettings()
-        margin = min((end_time - start_time) * self.MARGIN_FRACTION, self.MAX_MARGIN)
-        # NOTE: half of the margin is enough to wait for: the rest is seen while the next analysis is running
-        needed = max(start_time - margin / 2, 0.0), min(end_time + margin / 2, player.duration)
-        if self._extractor.covers(settings, *needed) and not self._running:
-            return  # nothing would change
-        self._pending = (settings, max(start_time - margin, 0.0), min(end_time + margin, player.duration))
-        if not self._running:
-            self._startAnalysis()
-
-    def _startAnalysis(self) -> None:
-        """Start the pending analysis in the background thread"""
-        if self._pending is None:
-            return
-        settings, start_time, end_time = self._pending
-        self._pending = None
-        self._generation += 1
-        generation = self._generation
-        self._running = True
-        self._setStatus("Updating…")
-
-        previous = self._extractor.spectrogram if settings == self._extractor.settings else None
-        future = self._executor.submit(
-            compute_spectrogram, player.signal[:, 0], player.sampling_rate, settings, start_time, end_time, previous
-        )
-        future.add_done_callback(lambda done: self._signals.finished.emit((generation, settings, done)))
-
-    def _onAnalysisFinished(self, result: tuple[int, SpectrogramSettings, Future]) -> None:
-        """Show the result of a background analysis, unless it is outdated (runs in the GUI thread)
-
-        Parameters
-        ----------
-        result : tuple(int, SpectrogramSettings, Future)
-            The generation of the analysis, its settings and its future
-        """
-        generation, settings, future = result
-        self._running = False
-        self._setStatus("")
-        if generation == self._generation:
-            try:
-                self._extractor.setResult(settings, future.result())
-                self.refresh()
-            except ValueError as ex:
-                self._setStatus(str(ex))
-        if self._pending is not None:
-            self._startAnalysis()
-
-    ###########################################################################
-    # Control panel
-    ###########################################################################
+        return compute_spectrogram(player.signal[:, 0], player.sampling_rate, settings, start_time, end_time, previous)
 
     def setControlPanel(self, panel: QtWidgets.QLayout) -> None:
         """Add the spectrogram panel: display settings (instant) and analysis settings (in the background)
@@ -333,18 +177,6 @@ class SpectrumController(DataController):
             window=self._window.currentText(),
         )
 
-    def setMaxDuration(self, value: int) -> None:
-        """Change the longest visible range for which a spectrogram is computed
-
-        Parameters
-        ----------
-        value : int
-            The new maximum, in seconds
-        """
-        self.max_duration = value
-        super().setMaxDuration(value)
-        self._scheduleAnalysis()
-
     def _onMinFrequencyChanged(self, value: int) -> None:
         """Keep the frequency range non-empty (by pushing the max frequency up), then apply it
 
@@ -379,27 +211,6 @@ class SpectrumController(DataController):
         self._widget.setDisplayRange((self._min_frequency.value(), max_frequency), db_range)
         if max_frequency != self._extractor.settings.max_frequency:
             self._scheduleAnalysis()
-
-    def _setStatus(self, text: str) -> None:
-        """Show a short message under the panel (if it is displayed)
-
-        Parameters
-        ----------
-        text : str
-            The message, empty to clear it
-        """
-        if self._panelIsAlive():
-            self._status.setText(text)
-
-    def _panelIsAlive(self) -> bool:
-        """Tell if the panel exists (it is destroyed when another plugin is selected)
-
-        Returns
-        -------
-        bool
-            True if the panel widgets can be used
-        """
-        return self._panel is not None and isQObjectAlive(self._panel)
 
 
 def _describeWindowLength(milliseconds: int) -> str:

@@ -69,6 +69,9 @@ rows. The memory is one byte per kept cell, whatever the length of the recording
 
 * Following the view
 
+This is shared with the Wavelet plugin, in =VisiblePartController= ([[file:../../spiny/core/visible_part.py]]): a plugin
+gives the settings of its panel and the analysis of a part of the signal.
+
 1. *Display settings* (minimum frequency, maximum level, dynamic range) change the levels or the y view: no analysis.
 2. *A change of the view or of an analysis setting* starts a 30 ms timer, unless it is running: a burst of mouse events
    starts one analysis, and the view keeps being updated during a drag.

@@ -200,30 +200,57 @@ def test_praat_spectrum_chunks_match_the_full_analysis(player):
     assert np.median(np.abs(chunked[:n] - full[:n])) <= 4
 
 
-def test_wavelet_panel_can_be_built_twice(player, no_dialogs, monkeypatch):
+@pytest.fixture
+def wavelet(player, monkeypatch):
+    """The wavelet controller on a view of 2 s of the example, its panel built and refresh() counted"""
     pytest.importorskip("wavelet_prosody_toolkit.prosody_tools")
+    from spiny.core.wav.visualisation import WavPlotWidget
     from spiny.plugins.wavelet import controller
 
-    first = build_panel(controller, monkeypatch)  # noqa: F841
+    wav_plot = WavPlotWidget()
+    wav_plot.setXRange(0.5, 2.5, padding=0)
+    controller.resetConfiguration()
+    panel = build_panel(controller, monkeypatch)
+    controller.setWavPlot(wav_plot)
+    controller.extract()
+    yield controller, panel, wav_plot
+    controller.release()
+
+
+def test_wavelet_panel_can_be_built_twice(wavelet, no_dialogs, monkeypatch):
+    controller, _, _ = wavelet
     second = build_panel(controller, monkeypatch)  # noqa: F841 (used to raise "QListWidget is not callable")
     controller._min_f0.setText("500")
     controller._max_f0.setText("100")
-    controller.extract()
-    assert len(no_dialogs) == 1
+    controller._requestAnalysis()
+    assert "F0 limits" in controller._status.text() and not no_dialogs  # in the panel, not in a dialog
 
 
-def test_wavelet_panel_values_are_used_by_the_analysis(player, monkeypatch):
-    pytest.importorskip("wavelet_prosody_toolkit.prosody_tools")
-    from spiny.plugins.wavelet import WaveletSettings, controller
+def test_wavelet_panel_values_are_used_by_the_analysis(wavelet):
+    from spiny.plugins.wavelet import WaveletSettings
 
-    panel = build_panel(controller, monkeypatch)  # noqa: F841 (keeps the panel alive)
+    controller, _, _ = wavelet
     controller._min_f0.setText("80")
     controller._weight_energy.setText("0.5")
     controller._product.setChecked(True)
     controller.extract()
     assert controller._extractor.settings == WaveletSettings(min_f0=80, weight_energy=0.5, combination="product")
-    assert controller._extractor.wavelet.shape[0] > 10 and np.isfinite(controller._extractor.wavelet).all()
-    controller.resetConfiguration()
+    wavelet_slice = controller._extractor.wavelet
+    assert wavelet_slice.covers(0.5, 2.5) and np.isfinite(wavelet_slice.data).all()
+
+
+def test_wavelet_follows_the_panel_and_the_view_without_a_button(wavelet):
+    controller, panel, wav_plot = wavelet
+    assert not [button for button in panel.findChildren(QtWidgets.QPushButton) if button.text() == "Extract"]
+    controller._min_f0.setText("90")
+    controller._min_f0.editingFinished.emit()
+    wait_for_analysis(controller)
+    assert controller._extractor.settings.min_f0 == 90
+
+    first = controller._extractor.wavelet.start_time
+    wav_plot.setXRange(1.5, 3.0, padding=0)  # only the visible part (and a margin) is analysed
+    wait_for_analysis(controller)
+    assert controller._extractor.wavelet.covers(1.5, 3.0) and controller._extractor.wavelet.start_time > first
 
 
 def test_raw_data_dimension_is_validated(qapp, tmp_path):

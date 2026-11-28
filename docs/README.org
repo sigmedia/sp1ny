@@ -60,7 +60,9 @@ computed or kept at full precision*: the screen has far fewer columns than a rec
 - *Documentation*: every module, class and function has a docstring in the numpy style. The parameters of a class are
   documented in the class docstring, not in =__init__=. Comments only give the reasons the code cannot show.
 - *Plugins*: a visualisation plugin is an extractor (the analysis, with its parameters in a frozen dataclass), a widget
-  (a =DataWidget=, drawn with =setMatrix=) and a =DataController= linking them, registered by its package.
+  (a =DataWidget=) and a =DataController= linking them, registered by its package. A plugin which analyses only the
+  visible part, live, derives from =VisiblePartController=. A plugin using an optional package checks that it is
+  installed when it is registered, and imports it on first use.
 
 * Reproducing
 

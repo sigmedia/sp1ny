@@ -1,4 +1,4 @@
-"""Wavelet transform of a prosodic contour (F0 and energy), with wavelet_prosody_toolkit"""
+"""Wavelet transform of the prosodic contour (F0 and energy) of a part of the signal, with wavelet_prosody_toolkit"""
 
 from __future__ import annotations
 
@@ -62,62 +62,92 @@ class WaveletSettings:
             raise ValueError("The weights cannot be negative")
 
 
-class WaveletExtractor:
-    """Continuous wavelet transform of a prosodic contour of the signal loaded in the player
-
-    The contour combines the F0 and the energy of the signal (see `WaveletSettings`), it is detrended and normalized,
-    then analysed by a Mexican hat wavelet.
+@dataclass(frozen=True, eq=False)
+class WaveletSlice:
+    """The wavelet transform of a part of the signal
 
     Attributes
     ----------
-    settings : WaveletSettings
-        The parameters of the contour
-    wavelet : np.ndarray
-        The real part of the transform, shape (nb_frames, NB_SCALES), one frame every FRAME_DURATION seconds
+    data : np.ndarray
+        The real part of the transform, shape (nb_frames, nb_scales), one frame every FRAME_DURATION seconds
+    start_time : float
+        The time of the start of the first frame, in seconds
     """
 
-    def __init__(self) -> None:
-        self._logger = logging.getLogger(self.__class__.__name__)
-        self.settings = WaveletSettings()
-        self.wavelet = np.zeros((10, NB_SCALES))
+    data: np.ndarray
+    start_time: float
 
-    def resetParameters(self) -> None:
-        """Go back to the default parameters"""
-        self.settings = WaveletSettings()
+    def covers(self, start_time: float, end_time: float) -> bool:
+        """Tell if the slice contains a time range
 
-    def release(self) -> None:
-        """Free the transform (it is computed again when the plugin is selected again)"""
-        self.wavelet = np.zeros((10, NB_SCALES))
-
-    def extract(self) -> np.ndarray:
-        """Compute the transform of the contour of the loaded signal
+        Parameters
+        ----------
+        start_time : float
+            The start of the range, in seconds
+        end_time : float
+            The end of the range, in seconds
 
         Returns
         -------
-        np.ndarray
-            The transform, see the `wavelet` attribute
+        bool
+            True if the whole range is in the slice
         """
-        # NOTE: imported on first use only, the toolkit is optional (see the package of the plugin)
-        from wavelet_prosody_toolkit.prosody_tools import (
-            cwt_utils,
-            energy_processing,
-            f0_processing,
-            misc,
-            smooth_and_interp,
-        )
+        return self.start_time <= start_time and end_time <= self.start_time + self.data.shape[0] * FRAME_DURATION
 
-        settings = self.settings
-        signal, rate = player.signal[:, 0], player.sampling_rate
-        energy = energy_processing.extract_energy(signal, rate, 200, 5000, "rms")
+
+def compute_wavelet(
+    signal: np.ndarray, rate: int, settings: WaveletSettings, start_time: float, end_time: float
+) -> WaveletSlice:
+    """Compute the wavelet transform of the prosodic contour of a part of a signal
+
+    The contour combines the F0 and the energy of the part (see `WaveletSettings`), it is detrended and normalized
+    over the part, then analysed by a Mexican hat wavelet. The function only reads its arguments, so it can run in a
+    background thread.
+
+    Parameters
+    ----------
+    signal : np.ndarray
+        The whole (mono) signal
+    rate : int
+        The sampling rate of the signal
+    settings : WaveletSettings
+        The parameters of the contour
+    start_time : float
+        The start of the part, in seconds
+    end_time : float
+        The end of the part, in seconds
+
+    Returns
+    -------
+    WaveletSlice
+        The transform of the part
+
+    Raises
+    ------
+    ValueError
+        if the part cannot be analysed (no voiced frame, for instance)
+    """
+    # NOTE: imported on first use only, the toolkit is optional (see the package of the plugin)
+    from wavelet_prosody_toolkit.prosody_tools import (
+        cwt_utils,
+        energy_processing,
+        f0_processing,
+        misc,
+        smooth_and_interp,
+    )
+
+    first = max(int(start_time * rate), 0)
+    part = np.ascontiguousarray(signal[first : max(int(end_time * rate), first)])
+    try:
+        energy = energy_processing.extract_energy(part, rate, 200, 5000, "rms")
         energy = smooth_and_interp.peak_smooth(energy, 30, 3)
-
         raw_pitch = f0_processing.extract_f0(
-            signal, rate, settings.min_f0, settings.max_f0, settings.harmonics, settings.voicing, "inst_freq"
+            part, rate, settings.min_f0, settings.max_f0, settings.harmonics, settings.voicing, "inst_freq"
         )
         try:
             pitch = f0_processing.process(raw_pitch)
         except Exception as ex:  # NOTE: the toolkit fails on a contour without voiced frame
-            self._logger.warning("F0 post-processing failed (%s), using the raw F0", ex)
+            logging.getLogger(__name__).info("F0 post-processing failed (%s), using the raw F0", ex)
             pitch = raw_pitch
 
         nb_frames = min(pitch.shape[0], energy.shape[0])
@@ -144,5 +174,82 @@ class WaveletExtractor:
             scale_distance=SCALE_DISTANCE,
             apply_coi=False,
         )
-        self.wavelet = np.real(cwt).T
+    except Exception as ex:  # NOTE: the toolkit is not ours: whatever fails is reported, not raised to the GUI
+        raise ValueError(f"The wavelet transform of this part cannot be computed ({ex})") from ex
+    return WaveletSlice(np.real(cwt).T, first / rate)
+
+
+class WaveletExtractor:
+    """Continuous wavelet transform of the prosodic contour of a part of the signal loaded in the player
+
+    Attributes
+    ----------
+    settings : WaveletSettings
+        The parameters of the contour
+    wavelet : WaveletSlice or None
+        The current transform, None if there is none
+    """
+
+    def __init__(self) -> None:
+        self.settings = WaveletSettings()
+        self.wavelet: WaveletSlice | None = None
+
+    def release(self) -> None:
+        """Free the transform"""
+        self.wavelet = None
+
+    def extract(self, start_time: float = 0.0, end_time: float = float("inf")) -> WaveletSlice:
+        """Compute the transform of a part of the loaded signal, with the current settings
+
+        Parameters
+        ----------
+        start_time : float, optional
+            The start of the part, in seconds. (default: 0.0)
+        end_time : float, optional
+            The end of the part, in seconds. (default: the end of the signal)
+
+        Returns
+        -------
+        WaveletSlice
+            The transform
+
+        Raises
+        ------
+        ValueError
+            if the part cannot be analysed
+        """
+        end_time = min(end_time, player.duration)
+        self.wavelet = compute_wavelet(player.signal[:, 0], player.sampling_rate, self.settings, start_time, end_time)
         return self.wavelet
+
+    def covers(self, settings: WaveletSettings, start_time: float, end_time: float) -> bool:
+        """Tell if the current transform already answers a request
+
+        Parameters
+        ----------
+        settings : WaveletSettings
+            The requested parameters
+        start_time : float
+            The start of the requested part, in seconds
+        end_time : float
+            The end of the requested part, in seconds
+
+        Returns
+        -------
+        bool
+            True if the transform has these settings and contains this part
+        """
+        return self.wavelet is not None and settings == self.settings and self.wavelet.covers(start_time, end_time)
+
+    def setResult(self, settings: WaveletSettings, wavelet: WaveletSlice) -> None:
+        """Store a transform computed elsewhere (in a background thread)
+
+        Parameters
+        ----------
+        settings : WaveletSettings
+            The parameters it was computed with
+        wavelet : WaveletSlice
+            The transform
+        """
+        self.settings = settings
+        self.wavelet = wavelet
