@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import numpy as np
 from pyqtgraph.Qt import QtGui, QtWidgets
 
 from spiny.core import player
+from spiny.core.wav.equalizer import frequency_response
 from spiny.gui.widgets import DataWidget
 
-from .extractor import DEFAULT_DB_RANGE, SpectrumExtractor, db_to_code
+from .extractor import DB_FLOOR, DEFAULT_DB_RANGE, SpectrumExtractor, db_to_code
 
 
 class SpectrogramPlotWidget(DataWidget):
@@ -39,7 +41,12 @@ class SpectrogramPlotWidget(DataWidget):
         self.db_range = DEFAULT_DB_RANGE
 
     def refresh(self) -> None:
-        """Render the current spectrogram of the extractor (if any) with the current display range"""
+        """Render the current spectrogram of the extractor (if any) with the current display range
+
+        When the equalizer is shown on the visualisation, its gain is added to the level of each frequency bin: the
+        same as analysing the filtered signal, as the filter is smooth compared with the bandwidth of the window, and
+        dragging a band needs no new analysis. The cells at the floor stay there (their level is not known).
+        """
         spectrogram = self._spectrum_extractor.spectrogram
         # The spectrogram may only cover a part of the signal, the view must still be able to reach all of it
         self._plotItem.setLimits(xMin=0, xMax=player.duration)
@@ -49,9 +56,14 @@ class SpectrogramPlotWidget(DataWidget):
             transform = QtGui.QTransform.fromTranslate(spectrogram.start_time, 0)
             bin_height = spectrogram.top_frequency / spectrogram.codes.shape[1]
             transform.scale(spectrogram.frame_duration, bin_height)  # applied before the translation
-            self.setImageData(
-                spectrogram.codes, (db_to_code(self.db_range[0]), db_to_code(self.db_range[1])), transform
-            )
+            codes = spectrogram.codes
+            bands = player.equalizer.visualisationBands()
+            if bands:
+                centres = (np.arange(codes.shape[1]) + 0.5) * bin_height
+                gain_db = 20.0 * np.log10(np.abs(frequency_response(list(bands), player.sampling_rate, centres)))
+                offsets = np.rint(gain_db * 255.0 / -DB_FLOOR).astype(np.int16)
+                codes = np.where(codes > 0, np.clip(codes + offsets, 0, 255), 0).astype(np.uint8)
+            self.setImageData(codes, (db_to_code(self.db_range[0]), db_to_code(self.db_range[1])), transform)
         self.setDisplayRange(self.frequency_range, self.db_range)
 
     def setDisplayRange(self, frequency_range: tuple[float, float], db_range: tuple[float, float]) -> None:

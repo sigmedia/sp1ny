@@ -67,6 +67,11 @@ kept). One code is 0.31 dB, finer than any colormap can show.
 Frames are computed by blocks of 128, by up to 4 threads (numpy's FFT releases the interpreter); each block writes its own
 rows. The memory is one byte per kept cell, whatever the length of the recording.
 
+* The equalizer
+
+When the equalizer is shown on the visualisation, its gain is added to the levels of each frequency bin when they are
+drawn, with no new analysis: see [[file:../audio/equalizer.org][the equalizer]].
+
 * Following the view
 
 This is shared with the Wavelet plugin, in =VisiblePartController= ([[file:../../spiny/core/visible_part.py]]): a plugin

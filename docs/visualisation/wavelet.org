@@ -26,3 +26,6 @@ short delay, when the view leaves what is computed or when a value of the panel 
 a slider or a choice at once. There is no button to press. The contour is normalized over the analysed part, so its
 colours depend on the view. A part which cannot be analysed (without any voiced frame, for instance) is reported in the
 panel and over the plot.
+
+When the equalizer is shown on the visualisation, the analysed part is filtered first, and the F0 of the part before the
+equalizer is reused: see [[file:../audio/equalizer.org][the equalizer]].

@@ -532,3 +532,105 @@ def test_wavelet_plugin_explains_a_missing_toolkit(hidden, message):
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode != 0 and "ModuleNotFoundError" in result.stderr and message in result.stderr
+
+
+def level_per_bin(codes):
+    """The mean level of each frequency bin of a spectrogram, in dB"""
+    return 10 * np.log10(energy(codes).mean(axis=0))
+
+
+@pytest.fixture
+def equalizer(player):
+    """The equalizer of the player, shown on the visualisation; restored afterwards"""
+    bands = list(player.equalizer.bands)
+    player.equalizer.setOnVisualisation(True)
+    yield player.equalizer
+    player.equalizer.setOnVisualisation(False)
+    player.equalizer.setEnabled(True)
+    player.equalizer.setBands(bands)
+
+
+@pytest.mark.parametrize("reassigned", [False, True])
+def test_equalizer_on_the_spectrogram_is_the_spectrogram_of_the_filtered_signal(
+    player, equalizer, reassigned, monkeypatch
+):
+    import spiny.plugins.spectrum.extractor as spectrum_extractor
+    from spiny.core.wav.equalizer import EqBand, impulse_response
+    from spiny.plugins.spectrum.extractor import SpectrogramSettings, SpectrumExtractor, compute_spectrogram
+    from spiny.plugins.spectrum.visualisation import SpectrogramPlotWidget
+
+    rate, bands = player.sampling_rate, [EqBand("peak", 1000.0, 12.0, 1.0), EqBand("high_shelf", 3000.0, -9.0)]
+    noise = (0.1 * np.random.default_rng(0).standard_normal(4 * rate)).astype(np.float32)
+    filtered = np.convolve(noise, impulse_response(bands, rate))[: noise.shape[0]].astype(np.float32)
+    settings = SpectrogramSettings(reassigned=reassigned)
+
+    # The filtered signal is analysed with the reference of the signal itself, as the equalizer does not change it
+    monkeypatch.setattr(spectrum_extractor, "_maxima", {})
+    player.setWavData(noise)
+    extractor = SpectrumExtractor(settings)
+    extractor.extract(1, 3)
+    key, (_, maximum) = next((k, v) for k, v in spectrum_maxima().items() if k[1] == settings)
+    spectrum_maxima()[key] = (lambda: filtered, maximum)
+    truth = compute_spectrogram(filtered, rate, settings, 1, 3)
+
+    widget = SpectrogramPlotWidget(extractor)
+    equalizer.setBands(bands)
+    widget.refresh()  # NOTE: the analysis is the same: only the drawn levels change
+    difference = np.abs(level_per_bin(widget._data) - level_per_bin(truth.codes))
+    assert np.median(difference) < 0.3 and difference.max() < 1.5
+    equalizer.setOnVisualisation(False)
+    widget.refresh()
+    assert widget._data is extractor.spectrogram.codes
+
+
+def spectrum_maxima():
+    import spiny.plugins.spectrum.extractor as extractor
+
+    return extractor._maxima
+
+
+def test_equalizer_on_a_part_of_the_signal_for_the_wavelet():
+    from spiny.core.wav.equalizer import EqBand, impulse_response
+    from spiny.plugins.wavelet.extractor import equalized
+
+    signal = np.random.default_rng(1).standard_normal(48000)
+    bands = (EqBand("peak", 1000.0, 9.0, 2.0),)
+    whole = np.convolve(signal, impulse_response(bands, 16000))[: signal.shape[0]]
+    for first, last in ((0, 3000), (20000, 30000)):  # NOTE: the filter starts before the part, when it can
+        assert np.allclose(equalized(signal, 16000, bands, first, last), whole[first:last], atol=1e-9)
+
+
+def test_equalizer_is_followed_live_and_only_when_asked(spectrogram, equalizer, monkeypatch):
+    from spiny.core.wav.equalizer import EqBand
+
+    controller, refreshes, _ = spectrogram
+    analyses = []
+    compute = controller._compute
+    monkeypatch.setattr(controller, "_compute", lambda *args: analyses.append(args) or compute(*args))
+    equalizer.setBands([EqBand("peak", 1000.0, 6.0)])
+    assert refreshes and not analyses  # the spectrogram is drawn again, not analysed again
+    assert not hasattr(controller._extractor.settings, "equalizer")
+
+    equalizer.setOnVisualisation(False)
+    refreshes.clear()
+    equalizer.setBands([EqBand("peak", 2000.0, -6.0)])
+    assert refreshes  # NOTE: drawn again too, with nothing to change
+
+
+def test_a_change_of_the_equalizer_reuses_the_f0_of_the_wavelet(player, monkeypatch):
+    pytest.importorskip("wavelet_prosody_toolkit.prosody_tools")
+    from wavelet_prosody_toolkit.prosody_tools import f0_processing
+
+    from spiny.core.wav.equalizer import EqBand
+    from spiny.plugins.wavelet.extractor import WaveletSettings, compute_wavelet
+
+    calls = []
+    extract_f0 = f0_processing.extract_f0
+    monkeypatch.setattr(f0_processing, "extract_f0", lambda *args: calls.append(args) or extract_f0(*args))
+    signal, rate = player.signal[:, 0], player.sampling_rate
+    plain = compute_wavelet(signal, rate, WaveletSettings(), 0.5, 2.5)
+    equalized = compute_wavelet(signal, rate, WaveletSettings(equalizer=(EqBand("peak", 1000.0, 12.0),)), 0.5, 2.5)
+    assert len(calls) == 1  # the F0 does not depend on the equalizer: only the energy and the transform change
+    assert not np.allclose(plain.data, equalized.data)
+    compute_wavelet(signal, rate, WaveletSettings(min_f0=80), 0.5, 2.5)
+    assert len(calls) == 2

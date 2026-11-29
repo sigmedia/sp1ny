@@ -9,6 +9,7 @@ starts at once: this adds no delay.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from typing import Literal
 
 import numpy as np
@@ -130,6 +131,28 @@ def frequency_response(bands: list[EqBand], rate: float, frequencies: np.ndarray
     return response
 
 
+def impulse_response(bands: list[EqBand] | tuple[EqBand, ...], rate: float) -> np.ndarray:
+    """Compute the impulse response of the cascade of the enabled bands, as the playback applies it
+
+    Parameters
+    ----------
+    bands : list(EqBand)
+        The bands
+    rate : float
+        The sampling rate, in Hz
+
+    Returns
+    -------
+    np.ndarray
+        The first `FILTER_LENGTH` samples of the response, faded out at their end
+    """
+    frequencies = np.arange(_DESIGN_LENGTH // 2 + 1) * rate / _DESIGN_LENGTH
+    response = np.fft.irfft(frequency_response(list(bands), rate, frequencies))[:FILTER_LENGTH]
+    fade = FILTER_LENGTH // 8  # What is left of the response at its end must not end abruptly
+    response[-fade:] *= np.hanning(2 * fade)[fade:]
+    return response
+
+
 class Equalizer:
     """The equalizer of the player
 
@@ -144,11 +167,17 @@ class Equalizer:
         False to bypass the equalizer
     rate : float
         The sampling rate of the playback, in Hz
+    on_visualisation : bool
+        True to apply the equalizer to the analyses of the visualisation too (see `visualisationBands`)
+    listeners : list(callable)
+        Functions called (in the GUI thread, without argument) after every change of the equalizer
     """
 
     def __init__(self) -> None:
         self.bands = list(DEFAULT_BANDS)
         self.enabled = True
+        self.on_visualisation = False
+        self.listeners: list[Callable[[], None]] = []
         self.rate = 48000.0
         self._spectrum: np.ndarray | None = None  # The filter in use, None if it would not change anything
         self._applied: np.ndarray | None = None  # The filter of the last block (audio thread only)
@@ -169,6 +198,7 @@ class Equalizer:
         """
         self.bands = bands
         self._design()
+        self._notify()
 
     def setEnabled(self, enabled: bool) -> None:
         """Bypass the equalizer or not
@@ -180,6 +210,35 @@ class Equalizer:
         """
         self.enabled = enabled
         self._design()
+        self._notify()
+
+    def setOnVisualisation(self, on_visualisation: bool) -> None:
+        """Apply the equalizer to the analyses of the visualisation, or not
+
+        Parameters
+        ----------
+        on_visualisation : bool
+            True to apply it
+        """
+        self.on_visualisation = on_visualisation
+        self._notify()
+
+    def visualisationBands(self) -> tuple[EqBand, ...]:
+        """Give the bands the analyses of the visualisation apply: none, unless the equalizer is shown on them
+
+        Returns
+        -------
+        tuple(EqBand)
+            The enabled bands which change the signal (a tuple: it is part of the settings of the analyses)
+        """
+        if not (self.enabled and self.on_visualisation):
+            return ()
+        return tuple(band for band in self.bands if band.enabled and band.gain_db != 0.0)
+
+    def _notify(self) -> None:
+        """Tell the listeners that the equalizer has changed"""
+        for listener in self.listeners:
+            listener()
 
     def responseDb(self, frequencies: np.ndarray) -> np.ndarray:
         """Compute what the equalizer does at the given frequencies
@@ -219,11 +278,7 @@ class Equalizer:
             self._spectrum = None
             return
 
-        frequencies = np.arange(_DESIGN_LENGTH // 2 + 1) * self.rate / _DESIGN_LENGTH
-        impulse_response = np.fft.irfft(frequency_response(self.bands, self.rate, frequencies))[:FILTER_LENGTH]
-        fade = FILTER_LENGTH // 8  # What is left of the response at its end must not end abruptly
-        impulse_response[-fade:] *= np.hanning(2 * fade)[fade:]
-        self._spectrum = np.fft.rfft(impulse_response, FFT_LENGTH).astype(np.complex64)[:, None]
+        self._spectrum = np.fft.rfft(impulse_response(self.bands, self.rate), FFT_LENGTH).astype(np.complex64)[:, None]
 
     def process(self, block: np.ndarray) -> None:
         """Filter a block in place (called by the audio callback)

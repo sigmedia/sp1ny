@@ -49,3 +49,21 @@ next block, the audio thread computes the output of the old and of the new filte
 switching at once would be a click. Without any effective band, nothing is computed and the samples are untouched.
 
 A boost can go over full scale: the output is then clipped.
+
+* On the visualisation
+
+"Show on the visualisation", under "Enabled", analyses the signal after the equalizer: the spectrograms and the wavelet
+show what is heard. It is off by default. Every change of the equalizer is followed at once (=Equalizer.listeners=),
+in the GUI thread:
+
+- the spectrograms are not analysed again: the gain of the equalizer at the centre of each frequency bin, in dB, is added
+  to the levels of the bin when they are drawn. As the bands are smooth compared with the bandwidth of the analysis
+  window, this is the spectrogram of the filtered signal: the level of a bin is within 0.3 dB of it (median), for both
+  spectrograms. The reference of the levels stays the one of the signal, so a boost or a cut shows as brighter or
+  darker. The cells at the floor (−80 dB) stay there, their level being unknown;
+- the wavelet filters the part it analyses, with the impulse response of the playback (=impulse_response=), from a
+  filter length before it. The F0 is the one of the signal before the equalizer, which a linear filter does not change:
+  it is kept, and only the energy and the transform are computed again.
+
+On a view of 30 s, a change of a band reaches the image in about 40 ms for the spectrograms and 250 ms for the wavelet.
+The Praat spectrogram, the raw data and the overlays are not affected.

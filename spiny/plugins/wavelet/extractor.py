@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import threading
+import weakref
 from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
 
 from spiny.core import player
+from spiny.core.wav.equalizer import EqBand, impulse_response
 
 #: The time between two frames of the contours and of the transform, in seconds
 FRAME_DURATION = 1 / 200
@@ -38,6 +41,8 @@ class WaveletSettings:
         The weight of the energy in the contour
     combination : str
         How the two features are combined: "sum" or "product"
+    equalizer : tuple(EqBand)
+        The bands of the equalizer applied to the signal before the analysis (none: the signal as it is)
     """
 
     min_f0: float = 50.0
@@ -47,6 +52,7 @@ class WaveletSettings:
     weight_f0: float = 1.0
     weight_energy: float = 1.0
     combination: Literal["sum", "product"] = "sum"
+    equalizer: tuple[EqBand, ...] = ()
 
     def __post_init__(self) -> None:
         """Check the parameters
@@ -95,6 +101,43 @@ class WaveletSlice:
         return self.start_time <= start_time and end_time <= self.start_time + self.data.shape[0] * FRAME_DURATION
 
 
+#: The F0 of the last analysed part: (weak reference to the signal, key, F0), see compute_wavelet
+_last_f0: dict[str, tuple[weakref.ref, tuple, np.ndarray]] = {}
+_last_f0_lock = threading.Lock()
+
+
+def equalized(signal: np.ndarray, rate: int, bands: tuple[EqBand, ...], first: int, last: int) -> np.ndarray:
+    """Filter a part of a signal with the equalizer, as the playback does
+
+    The filter is applied from a filter length before the part, so that the part is filtered as in the whole signal.
+
+    Parameters
+    ----------
+    signal : np.ndarray
+        The whole (mono) signal
+    rate : int
+        The sampling rate of the signal
+    bands : tuple(EqBand)
+        The bands of the equalizer
+    first : int
+        The first sample of the part
+    last : int
+        The sample after the last one
+
+    Returns
+    -------
+    np.ndarray
+        The filtered part, shape (last - first,), dtype float64
+    """
+    response = impulse_response(bands, rate)
+    start = max(first - response.shape[0], 0)
+    before = signal[start:last]
+    length = before.shape[0] + response.shape[0] - 1
+    n_fft = 1 << (length - 1).bit_length()
+    filtered = np.fft.irfft(np.fft.rfft(before, n_fft) * np.fft.rfft(response, n_fft), n_fft)
+    return filtered[first - start : last - start]
+
+
 def compute_wavelet(
     signal: np.ndarray, rate: int, settings: WaveletSettings, start_time: float, end_time: float
 ) -> WaveletSlice:
@@ -137,13 +180,26 @@ def compute_wavelet(
     )
 
     first = max(int(start_time * rate), 0)
-    part = np.ascontiguousarray(signal[first : max(int(end_time * rate), first)])
+    last = max(int(end_time * rate), first)
+    if settings.equalizer:
+        part = equalized(signal, rate, settings.equalizer, first, last)
+    else:
+        part = np.ascontiguousarray(signal[first:last])
     try:
         energy = energy_processing.extract_energy(part, rate, 200, 5000, "rms")
         energy = smooth_and_interp.peak_smooth(energy, 30, 3)
-        raw_pitch = f0_processing.extract_f0(
-            part, rate, settings.min_f0, settings.max_f0, settings.harmonics, settings.voicing, "inst_freq"
-        )
+        # NOTE: the F0 of the signal before the equalizer: a linear filter keeps the periods, and the F0 tracker takes
+        #       most of the time, so a change of the equalizer only computes the energy and the transform again
+        key = (rate, first, last, settings.min_f0, settings.max_f0, settings.harmonics, settings.voicing)
+        root = signal if signal.base is None else signal.base
+        with _last_f0_lock:
+            known = _last_f0.get("value")
+        if known is not None and known[0]() is root and known[1] == key:
+            raw_pitch = known[2]
+        else:
+            raw_pitch = f0_processing.extract_f0(np.ascontiguousarray(signal[first:last]), rate, *key[3:], "inst_freq")
+            with _last_f0_lock:
+                _last_f0["value"] = (weakref.ref(root), key, raw_pitch)
         try:
             pitch = f0_processing.process(raw_pitch)
         except Exception as ex:  # NOTE: the toolkit fails on a contour without voiced frame

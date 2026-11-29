@@ -53,6 +53,11 @@ class SpectrumController(VisiblePartController):
         self._widget.frequency_range = (0.0, self._extractor.settings.max_frequency)
         self._widget.db_range = DEFAULT_DB_RANGE
 
+    def _onEqualizerChanged(self) -> None:
+        """Draw the spectrogram again: the equalizer changes its levels (see SpectrogramPlotWidget.refresh)"""
+        if self._active:
+            self.refresh()
+
     def _previousResult(self, settings: SpectrogramSettings) -> SpectrogramSlice | None:
         """Give the current spectrogram if it has the same settings: its frames are not computed again
 

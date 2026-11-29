@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
@@ -32,6 +33,9 @@ class VisiblePartController(DataController):
     - When the visible range is longer than `max_duration` (set by the general group of the data tab, see
       `setMaxDuration`), nothing is computed: the result is freed and a message is shown instead, until the user zooms
       in.
+    - When the equalizer is shown on the visualisation (see Equalizer.visualisationBands), its bands are part of the
+      settings which have an `equalizer` field: a change of the equalizer starts a new analysis. A plugin which shows
+      the equalizer otherwise (the spectrograms change their levels) overrides `_onEqualizerChanged`.
 
     A subclass gives the settings of its panel (`_panelSettings`), the analysis of a part of the signal (`_compute`) and
     builds its panel, where `_status` is a label showing the progress and the errors. Its extractor has `settings`,
@@ -82,6 +86,7 @@ class VisiblePartController(DataController):
         self._pending: tuple[Any, float, float] | None = None  # requested during another analysis
         self._panel: QtWidgets.QWidget | None = None
         self._status: QtWidgets.QLabel | None = None
+        player.equalizer.listeners.append(self._onEqualizerChanged)
 
     def _panelSettings(self) -> Any:
         """Read the settings of the analysis in the panel (the current ones if the panel does not exist)
@@ -97,6 +102,28 @@ class VisiblePartController(DataController):
             if a value of the panel is not valid
         """
         return self._extractor.settings
+
+    def _analysisSettings(self) -> Any:
+        """Give the settings of the next analysis: those of the panel, with the equalizer if it is shown
+
+        Returns
+        -------
+        Any
+            The settings
+
+        Raises
+        ------
+        ValueError
+            if a value of the panel is not valid
+        """
+        settings = self._panelSettings()
+        if not hasattr(settings, "equalizer"):
+            return settings
+        return dataclasses.replace(settings, equalizer=player.equalizer.visualisationBands())
+
+    def _onEqualizerChanged(self) -> None:
+        """Follow a change of the equalizer: a new analysis, if it is shown on the visualisation"""
+        self._scheduleAnalysis()
 
     def _previousResult(self, settings: Any) -> Any:
         """Give the current result if the next analysis can reuse it (in the GUI thread)
@@ -169,7 +196,7 @@ class VisiblePartController(DataController):
         else:
             self._widget.setMessage("")
             try:
-                self._extractor.settings = self._panelSettings()
+                self._extractor.settings = self._analysisSettings()
                 self._extractor.extract(start_time, end_time)
             except ValueError as ex:
                 super().release()  # NOTE: nothing to show
@@ -251,7 +278,7 @@ class VisiblePartController(DataController):
 
         self._widget.setMessage("")
         try:
-            settings = self._panelSettings()
+            settings = self._analysisSettings()
         except ValueError as ex:
             self._setStatus(str(ex))
             return

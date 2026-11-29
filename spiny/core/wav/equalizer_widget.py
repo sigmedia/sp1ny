@@ -263,6 +263,10 @@ class ParametricEqWidget(QtWidgets.QGroupBox):
         self._cEnabled = QtWidgets.QCheckBox("Enabled")
         self._cEnabled.setChecked(player.equalizer.enabled)
         self._cEnabled.toggled.connect(self._onEnabled)
+        self._cOnVisualisation = QtWidgets.QCheckBox("Show on the visualisation")
+        self._cOnVisualisation.setToolTip("Analyse the signal after the equalizer: spectrograms, wavelet")
+        self._cOnVisualisation.setChecked(player.equalizer.on_visualisation)
+        self._cOnVisualisation.toggled.connect(player.equalizer.setOnVisualisation)
         self._bFlat = QtWidgets.QPushButton("Flat")
         self._bFlat.setToolTip("Set the gain of every band to 0 dB")
         self._bFlat.setAutoDefault(False)
@@ -342,6 +346,7 @@ class ParametricEqWidget(QtWidgets.QGroupBox):
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.addLayout(header)
+        layout.addWidget(self._cOnVisualisation)
         layout.addWidget(self._plot)
         layout.addLayout(chip_row)
         layout.addWidget(self._band_controls)
